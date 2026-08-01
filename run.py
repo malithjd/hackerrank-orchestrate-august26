@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Single entrypoint: `python run.py` -> dataset/output.csv
+
+Flags:
+  --stub-observations   force the regex stub (no API calls, no ASR)
+  --no-cache            re-observe even when a cached observation exists
+  --limit N             observe/route only the first N messages (smoke test)
+  --no-media            skip image + audio observation (text channel only)
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import sys
+
+from router import config
+from router.loaders import load_context
+from router.pipeline import dump_traces, run_pipeline, summarize, write_output
+
+
+def build_observer(args) -> tuple[object, str]:
+    """Pick the observation path and say plainly which one is in use."""
+    if args.stub_observations:
+        from router.observe_stub import observe_message_stub
+        return observe_message_stub, "stub (forced by --stub-observations)"
+
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        from router.observe_stub import observe_message_stub
+        return observe_message_stub, "stub (ANTHROPIC_API_KEY is not set)"
+
+    try:
+        from router.observe import build_model_observer
+    except ImportError as exc:
+        from router.observe_stub import observe_message_stub
+        return observe_message_stub, f"stub (observation layer unavailable: {exc})"
+
+    store = load_context()
+    return (
+        build_model_observer(store, use_cache=not args.no_cache, with_media=not args.no_media),
+        f"model ({config.MODEL_ID})",
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Message Notification Router")
+    parser.add_argument("--stub-observations", action="store_true")
+    parser.add_argument("--no-cache", action="store_true")
+    parser.add_argument("--no-media", action="store_true")
+    parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument("-v", "--verbose", action="store_true")
+    args = parser.parse_args()
+
+    logging.basicConfig(
+        level=logging.INFO if args.verbose else logging.WARNING,
+        format="%(levelname)s %(name)s: %(message)s",
+    )
+
+    store = load_context()
+    observer, mode = build_observer(args)
+    print(f"Observation mode: {mode}")
+
+    results = run_pipeline(store=store, observer=observer, limit=args.limit)
+
+    if args.limit is None:
+        write_output(results, store)
+        print(f"Wrote {config.OUTPUT_CSV.relative_to(config.ROOT)} ({len(results)} rows) — validation passed.")
+    else:
+        print(f"--limit {args.limit}: skipped writing output.csv (partial run)")
+
+    dump_traces(results)
+    print(summarize(results))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
