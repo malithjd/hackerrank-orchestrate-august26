@@ -20,27 +20,28 @@ from router.loaders import load_context
 from router.pipeline import dump_traces, run_pipeline, summarize, write_output
 
 
-def build_observer(args) -> tuple[object, str]:
-    """Pick the observation path and say plainly which one is in use."""
+def build_observer(args, store) -> tuple[object, str]:
+    """Pick the observation path and say plainly which one is in use.
+
+    Note that the absence of an API key does NOT force the pure stub: ASR is
+    local, so the Observer still transcribes voice notes and only the text and
+    image channels degrade to regexes. --stub-observations is the way to get
+    the fully offline path.
+    """
     if args.stub_observations:
         from router.observe_stub import observe_message_stub
-        return observe_message_stub, "stub (forced by --stub-observations)"
-
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        from router.observe_stub import observe_message_stub
-        return observe_message_stub, "stub (ANTHROPIC_API_KEY is not set)"
+        return observe_message_stub, "stub only (forced by --stub-observations)"
 
     try:
         from router.observe import build_model_observer
     except ImportError as exc:
         from router.observe_stub import observe_message_stub
-        return observe_message_stub, f"stub (observation layer unavailable: {exc})"
+        return observe_message_stub, f"stub only (observation layer unavailable: {exc})"
 
-    store = load_context()
-    return (
-        build_model_observer(store, use_cache=not args.no_cache, with_media=not args.no_media),
-        f"model ({config.MODEL_ID})",
-    )
+    observer = build_model_observer(store, use_cache=not args.no_cache, with_media=not args.no_media)
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        return observer, f"model ({config.MODEL_ID}) for text+image, local ASR for voice"
+    return observer, "regex stub for text+image (ANTHROPIC_API_KEY unset), local ASR for voice"
 
 
 def main() -> int:
@@ -58,7 +59,7 @@ def main() -> int:
     )
 
     store = load_context()
-    observer, mode = build_observer(args)
+    observer, mode = build_observer(args, store)
     print(f"Observation mode: {mode}")
 
     results = run_pipeline(store=store, observer=observer, limit=args.limit)

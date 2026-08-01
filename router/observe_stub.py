@@ -109,6 +109,13 @@ OPERATIONAL = _rx(
     r"\bfire (drill|alarm)\b", r"\bpower cut\b", r"\bgate\b", r"\broute\b", r"\bcircular\b",
     r"\bnotice\b", r"\bmeeting\b", r"\bpractice moved\b", r"\bclass\b", r"\bportal\b",
     r"\bform(s)? close\b", r"\bregistration", r"\bsociety\b", r"\bschedule\b", r"\bdrill\b",
+    # work-operations vocabulary: without these, incident/deploy/standup rows
+    # carry no content-type flag at all and fall through to R_DEFAULT.
+    r"\bsync\b", r"\bstandup\b", r"\bstand-up\b", r"\bdeploy", r"\brollback\b",
+    r"\bincident\b", r"\bbridge\b", r"\bqueue\b", r"\brelease\b", r"\bdashboard\b",
+    r"\breview\b", r"\bescalation\b", r"\bon call\b", r"\bpayment due\b", r"\breceipt\b",
+    r"\bslides\b", r"\bdocument\b", r"\bdoc\b", r"\bnotes\b", r"\bsupervisor\b",
+    r"\bpickup\b", r"\bpick up\b", r"\bstudio\b", r"\bentrance\b",
 )
 SAFETY = _rx(
     r"\bsecurity alert\b", r"\bemergency\b", r"\bfire\b", r"\bambulance\b", r"\baccident\b",
@@ -128,13 +135,24 @@ TOMORROW = _rx(r"\btomorrow\b", r"\bkal\b")
 THIS_WEEK = _rx(r"\bthis week\b", r"\bnext sunday\b", r"\bweekend\b", r"\btill \w+day\b")
 DIRECT = re.compile(r"@u_\d+")
 ASK = _rx(
-    r"\bcan you\b", r"\bplease (confirm|check|call|share|submit|collect|pick|move|reply)\b",
+    r"\bcan you\b", r"\bcould you\b", r"\bare you able\b", r"\bable to\b",
+    r"\bplease\b", r"\bpls\b", r"\bplz\b",
     r"\bconfirm\b", r"\blet me know\b", r"\bcall me\b", r"\breply\b", r"\bdm if\b",
     r"\bmessage me\b", r"\bsubmit\b", r"\btell me\b", r"\bbata(o|na)\b", r"\ble aao\b",
+    r"\bjoin\b", r"\bbring\b", r"\bstay online\b", r"\bsend\b", r"\bfill\b",
+    r"\bcome (through|to|online)\b", r"\bcomplete\b", r"\breach by\b", r"\bcollect\b",
 )
 CASUAL = _rx(
     r"\bmatch\b", r"\bhighlights\b", r"\bdinner\b", r"\bcricket\b", r"\bthread\b",
     r"\bwatching\b", r"\bchat\b", r"\bmovie\b", r"\bweekend plan\b", r"\bhow are you\b",
+    r"\bdid you eat\b", r"\bfridge\b", r"\bdal\b", r"\bhome\b", r"\bgood day\b",
+    r"\bhope\b", r"\bmiss(ed)? you\b", r"\btake care\b",
+)
+# Low-value informational shares: market tips, research links, "sharing FYI".
+# Distinct from a chain forward — no call to redistribute.
+INFO_SHARE = _rx(
+    r"\bmarket note\b", r"\bsharing (research|links|this)\b", r"\bfyi\b",
+    r"\bearnings\b", r"\bnifty\b", r"\bsensex\b", r"\bstock\b", r"\bintraday\b",
 )
 # First-person future in Hinglish/English: the SENDER will act, so this is not a
 # request of the recipient. Without this, "Main baad me confirm kar dunga"
@@ -209,7 +227,8 @@ def observe_text_stub(text: str) -> TextObservation:
         is_chain_forward_request=is_chain,
         is_greeting_or_blessing=is_greet,
         is_promotional_offer=is_promo,
-        is_casual_social_chat=bool(CASUAL.search(t)) and not (is_promo or is_txn or is_ops),
+        is_casual_social_chat=(bool(CASUAL.search(t)) or bool(INFO_SHARE.search(t)))
+        and not (is_promo or is_txn or is_ops),
         is_transactional_status_update=is_txn,
         is_operational_announcement=is_ops,
         mentions_safety_or_emergency=bool(SAFETY.search(t)),

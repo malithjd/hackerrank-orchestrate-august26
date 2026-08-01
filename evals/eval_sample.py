@@ -68,6 +68,13 @@ def ece(conf: list[float], correct: list[bool], bins: int = 5) -> float:
 def evaluate(observer=None) -> dict:
     store = load_context()
     sample = store.sample_messages
+    if observer is None:
+        # Score the SAME observation path run.py uses, otherwise the sample
+        # score silently measures the pure stub and understates the media rows
+        # (3 of the 30 sample rows are voice notes).
+        from router.observe import build_model_observer
+
+        observer = build_model_observer(store)
     results = run_pipeline(store=store, messages=sample, observer=observer)
     by_id = {r.message_id: r for r in results}
 
