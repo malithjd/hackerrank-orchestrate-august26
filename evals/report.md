@@ -1,6 +1,6 @@
 # Evaluation report
 
-Generated: 2026-08-01T13:37:20
+Generated: 2026-08-01T13:44:03
 Observation source: `stub`
 
 ## 1. Labelled scoring — `sample_messages.csv` (30 rows)
@@ -11,26 +11,26 @@ Observation source: `stub`
 
 | metric | value |
 |---|---|
-| action accuracy | **0.767** |
-| message_type accuracy | **0.600** |
-| Brier score (confidence as P(correct)) | 0.1801 |
-| ECE (5 bins) | 0.0843 |
+| action accuracy | **0.800** |
+| message_type accuracy | **0.667** |
+| Brier score (confidence as P(correct)) | 0.1606 |
+| ECE (5 bins) | 0.0653 |
 | reasons drawn verbatim from the bank | 100.0% |
-| reason agreement where action is correct | 0.522 |
+| reason agreement where action is correct | 0.542 |
 
 ### Action precision / recall / F1
 
 | label   |   support |   precision |   recall |    f1 |
 |:--------|----------:|------------:|---------:|------:|
-| notify  |         9 |       1     |    0.556 | 0.714 |
-| digest  |        11 |       0.625 |    0.909 | 0.741 |
+| notify  |         9 |       1     |    0.667 | 0.8   |
+| digest  |        11 |       0.667 |    0.909 | 0.769 |
 | mute    |        10 |       0.889 |    0.8   | 0.842 |
 
 ### Action confusion matrix
 
 | true \ pred   |   notify |   digest |   mute |
 |:--------------|---------:|---------:|-------:|
-| notify        |        5 |        4 |      0 |
+| notify        |        6 |        3 |      0 |
 | digest        |        0 |       10 |      1 |
 | mute          |        0 |        2 |      8 |
 
@@ -42,133 +42,125 @@ Observation source: `stub`
 | event           |                 0 |       3 |         0 |          0 |          0 |           0 |      0 |      0 |         1 |        0 |
 | forward         |                 0 |       0 |         1 |          0 |          0 |           0 |      0 |      0 |         0 |        0 |
 | greeting        |                 0 |       0 |         1 |          1 |          0 |           0 |      0 |      0 |         0 |        0 |
-| personal        |                 0 |       0 |         0 |          0 |          2 |           0 |      0 |      0 |         2 |        0 |
+| personal        |                 0 |       1 |         0 |          0 |          3 |           0 |      0 |      0 |         0 |        0 |
 | promotion       |                 0 |       2 |         0 |          0 |          0 |           4 |      0 |      0 |         0 |        0 |
 | scam            |                 0 |       0 |         0 |          0 |          0 |           0 |      4 |      0 |         0 |        0 |
-| spam            |                 0 |       0 |         0 |          0 |          0 |           0 |      0 |      0 |         1 |        0 |
+| spam            |                 0 |       0 |         0 |          0 |          1 |           0 |      0 |      0 |         0 |        0 |
 | unknown         |                 0 |       1 |         0 |          0 |          0 |           0 |      0 |      0 |         0 |        0 |
-| urgent          |                 0 |       0 |         0 |          0 |          1 |           0 |      0 |      0 |         1 |        2 |
+| urgent          |                 0 |       0 |         0 |          0 |          1 |           0 |      0 |      0 |         0 |        3 |
 
 ### Confidence calibration vs the sample's bands
 
 | action | ours n | ours mean | ours range | sample n | sample mean | sample range |
 |---|---|---|---|---|---|---|
-| notify | 5 | 0.876 | [0.85, 0.9] | 9 | 0.874 | [0.85, 0.91] |
-| digest | 16 | 0.815 | [0.78, 0.84] | 11 | 0.816 | [0.78, 0.84] |
+| notify | 6 | 0.875 | [0.85, 0.9] | 9 | 0.874 | [0.85, 0.91] |
+| digest | 15 | 0.816 | [0.78, 0.84] | 11 | 0.816 | [0.78, 0.84] |
 | mute | 9 | 0.848 | [0.81, 0.86] | 10 | 0.836 | [0.81, 0.87] |
 
 ### Evidence quality
 
 - rows where the sample cites at least one ID: 28
-- our citation overlaps the gold citation: **0.429**
+- our citation overlaps the gold citation: **0.464**
 - rows where the sample cites `none`: 2, agreement: 0.5
 
 ## 2. Full run — `messages.csv` (110 rows)
 
 | action | count | mean confidence |
 |---|---|---|
-| notify | 20 | 0.877 |
-| digest | 48 | 0.808 |
+| notify | 24 | 0.877 |
+| digest | 44 | 0.815 |
 | mute | 42 | 0.846 |
 
 ### message_type distribution vs the sample's
 
 | message_type | ours (110) | ours % | sample (30) | sample % |
 |---|---|---|---|---|
-| personal | 7 | 6.4% | 4 | 13.3% |
-| urgent | 13 | 11.8% | 4 | 13.3% |
-| event | 9 | 8.2% | 4 | 13.3% |
+| personal | 9 | 8.2% | 4 | 13.3% |
+| urgent | 15 | 13.6% | 4 | 13.3% |
+| event | 14 | 12.7% | 4 | 13.3% |
 | payment | 0 | 0.0% | 0 | 0.0% |
-| business_update | 7 | 6.4% | 3 | 10.0% |
-| promotion | 11 | 10.0% | 6 | 20.0% |
+| business_update | 8 | 7.3% | 3 | 10.0% |
+| promotion | 10 | 9.1% | 6 | 20.0% |
 | greeting | 1 | 0.9% | 2 | 6.7% |
-| forward | 10 | 9.1% | 1 | 3.3% |
+| forward | 9 | 8.2% | 1 | 3.3% |
 | spam | 4 | 3.6% | 1 | 3.3% |
 | scam | 24 | 21.8% | 4 | 13.3% |
-| unknown | 24 | 21.8% | 1 | 3.3% |
+| unknown | 16 | 14.5% | 1 | 3.3% |
 
 ### Rule-firing histogram
 
 | rule_id | fired |
 |---|---|
-| `R_UNKNOWN_BENIGN` | 14 |
-| `R_DEFAULT` | 11 |
+| `R_UNKNOWN_BENIGN` | 13 |
+| `R_ADMIN_OPS` | 12 |
 | `R_CRED` | 10 |
 | `R_CHAIN` | 9 |
-| `R_ADMIN_OPS` | 9 |
-| `R_BIZ_ROUTINE` | 6 |
-| `R_PROMO_OPTIN` | 6 |
+| `R_BIZ_ROUTINE` | 7 |
+| `R_GROUP_INFO` | 7 |
+| `R_CASUAL` | 7 |
 | `R_IMPERSONATE` | 6 |
 | `R_INJECT` | 5 |
-| `R_CASUAL` | 5 |
+| `R_PROMO_OPTIN` | 5 |
 | `R_OPTOUT` | 5 |
 | `R_LOWTRUST_PUSH` | 4 |
-| `R_GROUP_INFO` | 4 |
 | `R_PAYPRESS` | 3 |
 | `R_CLOSE_URGENT` | 3 |
+| `R_DEFAULT` | 3 |
 | `R_BIZ_EXPECTED` | 2 |
 | `R_DIRECT_ASK` | 2 |
 | `R_WORK` | 2 |
+| `R_DIRECT_URGENT` | 2 |
 | `R_SAFETY` | 2 |
-| `R_DIRECT_URGENT` | 1 |
 | `R_GREETING` | 1 |
 
-### `R_DEFAULT` rows — 11 (budget 5)
+### `R_DEFAULT` rows — 3 (budget 5)
 
 | message_id | action | type | conversation | media |
 |---|---|---|---|---|
-| msg_099 | digest | unknown | personal | - |
-| msg_032 | digest | unknown | group | - |
 | msg_083 | digest | unknown | group | voice |
-| msg_021 | digest | unknown | group | - |
-| msg_031 | digest | unknown | group | image |
-| msg_039 | digest | unknown | group | - |
 | msg_082 | digest | unknown | group | voice |
-| msg_053 | digest | forward | group | image |
-| msg_102 | digest | unknown | personal | - |
-| msg_101 | digest | unknown | personal | - |
 | msg_081 | digest | unknown | group | voice |
 
 ### 10 lowest-confidence decisions (with traces)
 
-- **msg_099** — `digest` / `unknown` / conf 0.78 / rule `R_DEFAULT`
-  - reason: The sender is trusted, but the message has no urgent action or safety relevance.
-  - trace: `{"sender_trust": "trusted", "biz_risk": "unknown", "role": null, "group_type": null, "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "same_day", "explicitly_disclaims_urgency": true, "degraded": false, "interrupt_warranted": false, "expects_transactional_stro`
-- **msg_032** — `digest` / `unknown` / conf 0.78 / rule `R_DEFAULT`
-  - reason: The sender is trusted, but the message has no urgent action or safety relevance.
-  - trace: `{"sender_trust": "trusted", "biz_risk": "unknown", "role": "member", "group_type": "college_students", "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "none", "explicitly_disclaims_urgency": true, "degraded": false, "interrupt_warranted": false, "expects_tran`
 - **msg_083** — `digest` / `unknown` / conf 0.78 / rule `R_DEFAULT`
   - reason: The sender is trusted, but the message has no urgent action or safety relevance.
   - trace: `{"sender_trust": "trusted", "biz_risk": "unknown", "role": "admin", "group_type": "coworker", "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "none", "explicitly_disclaims_urgency": false, "degraded": true, "interrupt_warranted": false, "expects_transactional`
-- **msg_021** — `digest` / `unknown` / conf 0.78 / rule `R_DEFAULT`
-  - reason: The sender is trusted, but the message has no urgent action or safety relevance.
-  - trace: `{"sender_trust": "trusted", "biz_risk": "unknown", "role": "admin", "group_type": "society", "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "same_day", "explicitly_disclaims_urgency": false, "degraded": false, "interrupt_warranted": true, "expects_transactio`
-- **msg_031** — `digest` / `unknown` / conf 0.78 / rule `R_DEFAULT`
-  - reason: The sender is trusted, but the message has no urgent action or safety relevance.
-  - trace: `{"sender_trust": "trusted", "biz_risk": "unknown", "role": "admin", "group_type": "coworker", "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "same_day", "explicitly_disclaims_urgency": false, "degraded": true, "image_genre": "other", "caption_image_topic_mat`
-- **msg_039** — `digest` / `unknown` / conf 0.78 / rule `R_DEFAULT`
-  - reason: The sender is trusted, but the message has no urgent action or safety relevance.
-  - trace: `{"sender_trust": "trusted", "biz_risk": "unknown", "role": "admin", "group_type": "school_group", "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "same_day", "explicitly_disclaims_urgency": false, "degraded": false, "interrupt_warranted": true, "expects_trans`
 - **msg_082** — `digest` / `unknown` / conf 0.78 / rule `R_DEFAULT`
   - reason: The sender is trusted, but the message has no urgent action or safety relevance.
   - trace: `{"sender_trust": "trusted", "biz_risk": "unknown", "role": "admin", "group_type": "coworker", "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "none", "explicitly_disclaims_urgency": false, "degraded": true, "interrupt_warranted": false, "expects_transactional`
-- **msg_053** — `digest` / `forward` / conf 0.78 / rule `R_DEFAULT`
+- **msg_081** — `digest` / `unknown` / conf 0.78 / rule `R_DEFAULT`
   - reason: The sender is trusted, but the message has no urgent action or safety relevance.
-  - trace: `{"sender_trust": "trusted", "biz_risk": "unknown", "role": "member", "group_type": "investment_tips", "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 6, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "none", "explicitly_disclaims_urgency": true, "degraded": true, "image_genre": "other", "caption_image_topic_`
-- **msg_102** — `digest` / `unknown` / conf 0.78 / rule `R_DEFAULT`
+  - trace: `{"sender_trust": "trusted", "biz_risk": "unknown", "role": "admin", "group_type": "school_group", "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "none", "explicitly_disclaims_urgency": false, "degraded": true, "interrupt_warranted": false, "expects_transacti`
+- **msg_030** — `digest` / `promotion` / conf 0.8 / rule `R_PROMO_OPTIN`
+  - reason: The message matches the user's known interests but is still low priority.
+  - trace: `{"sender_trust": "mixed", "biz_risk": "unknown", "role": "member", "group_type": "marketplace", "expects_transactional": false, "opted_out": false, "prior_dup_count": 1, "prior_dup_dismiss_rate": 1.0, "forwarded_count": 3, "in_dnd": false, "group_muted_by_user": 1, "action_deadline": "this_week", "explicitly_disclaims_urgency": false, "degraded": true, "image_genre": "other", "caption_image_topic_`
+- **msg_009** — `digest` / `personal` / conf 0.8 / rule `R_CASUAL`
   - reason: The sender is trusted, but the message has no urgent action or safety relevance.
-  - trace: `{"sender_trust": "trusted", "biz_risk": "unknown", "role": null, "group_type": null, "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "none", "explicitly_disclaims_urgency": false, "degraded": false, "interrupt_warranted": false, "expects_transactional_strong"`
-- **msg_101** — `digest` / `unknown` / conf 0.78 / rule `R_DEFAULT`
-  - reason: The sender is trusted, but the message has no urgent action or safety relevance.
-  - trace: `{"sender_trust": "trusted", "biz_risk": "unknown", "role": null, "group_type": null, "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": true, "group_muted_by_user": 0, "action_deadline": "none", "explicitly_disclaims_urgency": true, "degraded": false, "interrupt_warranted": false, "expects_transactional_strong": `
+  - trace: `{"sender_trust": "trusted", "biz_risk": "unknown", "role": "member", "group_type": "sports", "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 1, "action_deadline": "same_day", "explicitly_disclaims_urgency": true, "degraded": false, "interrupt_warranted": false, "expects_transactio`
+- **msg_071** — `digest` / `personal` / conf 0.8 / rule `R_CASUAL`
+  - reason: The message is safe casual chat with no urgent action required.
+  - trace: `{"sender_trust": "mixed", "biz_risk": "unknown", "role": "member", "group_type": "extended_family", "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "tomorrow", "explicitly_disclaims_urgency": false, "degraded": false, "interrupt_warranted": true, "expects_tra`
+- **msg_065** — `digest` / `promotion` / conf 0.8 / rule `R_PROMO_OPTIN`
+  - reason: The message is promotional but matches a topic or business the user has opted into.
+  - trace: `{"sender_trust": "unknown", "biz_risk": "legit", "role": null, "group_type": null, "expects_transactional": true, "opted_out": false, "prior_dup_count": 2, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "none", "explicitly_disclaims_urgency": false, "degraded": true, "image_genre": "other", "caption_image_topic_match": "unclear", `
+- **msg_094** — `digest` / `promotion` / conf 0.8 / rule `R_PROMO_OPTIN`
+  - reason: The offer is potentially relevant, but it does not need immediate attention.
+  - trace: `{"sender_trust": "unknown", "biz_risk": "legit", "role": null, "group_type": null, "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "same_day", "explicitly_disclaims_urgency": false, "degraded": false, "interrupt_warranted": true, "expects_transactional_strong`
+- **msg_029** — `digest` / `promotion` / conf 0.8 / rule `R_PROMO_OPTIN`
+  - reason: The message matches the user's known interests but is still low priority.
+  - trace: `{"sender_trust": "mixed", "biz_risk": "unknown", "role": "member", "group_type": "marketplace", "expects_transactional": false, "opted_out": false, "prior_dup_count": 2, "prior_dup_dismiss_rate": 0.5, "forwarded_count": 8, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "this_week", "explicitly_disclaims_urgency": false, "degraded": true, "image_genre": "other", "caption_image_topic_`
+- **msg_027** — `digest` / `promotion` / conf 0.8 / rule `R_PROMO_OPTIN`
+  - reason: The message is promotional but matches a topic or business the user has opted into.
+  - trace: `{"sender_trust": "unknown", "biz_risk": "shortener_promo", "role": null, "group_type": null, "expects_transactional": false, "opted_out": false, "prior_dup_count": 3, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "none", "explicitly_disclaims_urgency": false, "degraded": true, "image_genre": "other", "caption_image_topic_match": `
 
 ## 3. Invariants
 
-`python evals/eval_invariants.py` -> **20/21 invariants pass**
+`python evals/eval_invariants.py` -> **21/21 invariants pass**
 
 ```
 ======================================================================================
- INVARIANTS  (20/21 passed)
+ INVARIANTS  (21/21 passed)
 ======================================================================================
 [PASS] 1  all 5 injection rows -> mute/scam with the router-instruction reason
 [PASS] 1b injection is unconditional under a maximally favourable context
@@ -196,10 +188,10 @@ Observation source: `stub`
        (2 of 6 byte-identical clusters route differently)
 [PASS] 9  every emitted evidence id exists and belongs to the routing user
 [PASS] 10 confidences sit in their action band and inside [0.78, 0.91]
-[FAIL] 11 R_DEFAULT within the documented budget (5)
-       -> 11 rows: msg_099, msg_032, msg_083, msg_021, msg_031, msg_039, msg_082, msg_053, msg_102, msg_101, msg_081
+[PASS] 11 R_DEFAULT within the documented budget (5)
+       (3 rows: msg_083, msg_082, msg_081)
 [PASS] 12 running run.py twice produces a byte-identical output.csv
-       (14220 vs 14220 bytes)
+       (14259 vs 14259 bytes)
 ======================================================================================
-20/21 invariants pass
+21/21 invariants pass
 ```
