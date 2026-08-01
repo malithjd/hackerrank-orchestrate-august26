@@ -136,6 +136,14 @@ CASUAL = _rx(
     r"\bmatch\b", r"\bhighlights\b", r"\bdinner\b", r"\bcricket\b", r"\bthread\b",
     r"\bwatching\b", r"\bchat\b", r"\bmovie\b", r"\bweekend plan\b", r"\bhow are you\b",
 )
+# First-person future in Hinglish/English: the SENDER will act, so this is not a
+# request of the recipient. Without this, "Main baad me confirm kar dunga"
+# ("I'll confirm later") reads as an ask and msg_071 escalates to notify.
+SELF_ACTION = _rx(
+    r"\b(kar )?dunga\b", r"\bkarunga\b", r"\bkar dungi\b", r"\bkarungi\b",
+    r"\bi will (confirm|update|let you know|send|check)\b",
+    r"\bwill (confirm|update) later\b", r"\bmain baad me\b",
+)
 
 
 def observe_text_stub(text: str) -> TextObservation:
@@ -184,7 +192,7 @@ def observe_text_stub(text: str) -> TextObservation:
         language=language,
         english_gist=" ".join(t.split())[:180],
         addresses_recipient_directly=bool(DIRECT.search(t)),
-        requests_action_from_recipient=bool(ASK.search(t)),
+        requests_action_from_recipient=bool(ASK.search(t)) and not SELF_ACTION.search(t),
         action_deadline=deadline,
         deadline_phrase=None,
         requests_otp_or_verification_code=bool(OTP.search(t)),

@@ -217,6 +217,9 @@ def _interrupt_warranted(obs: TextObservation, expects_transactional: bool) -> b
         or (obs.addresses_recipient_directly and obs.requests_action_from_recipient)
         or obs.mentions_safety_or_emergency
         or (obs.is_operational_announcement and obs.action_deadline != "none")
+        # Only a STRONG expectation earns an interrupt for a routine status
+        # update: the user is waiting on something imminent or scheduled. A
+        # standing relationship ("recent_grocery_delivery") does not.
         or (obs.is_transactional_status_update and expects_transactional)
     )
 
@@ -361,8 +364,9 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
     # ======================================================================
     # TIER 3 — NOTIFY. Gated: the message must earn the interrupt.
     # ======================================================================
-    interrupt_warranted = _interrupt_warranted(prim, feat.expects_transactional)
+    interrupt_warranted = _interrupt_warranted(prim, feat.expects_transactional_strong)
     trace["interrupt_warranted"] = interrupt_warranted
+    trace["expects_transactional_strong"] = feat.expects_transactional_strong
 
     if interrupt_warranted:
         # 13. R_SAFETY first — safety outranks the rest of Tier 3.
@@ -394,7 +398,7 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
         if (
             feat.biz_risk in {"legit", "small_legit"}
             and prim.is_transactional_status_update
-            and feat.expects_transactional
+            and feat.expects_transactional_strong
             and (feat.days_since_last_activity is None
                  or feat.days_since_last_activity <= config.EXPECTED_TRANSACTION_MAX_DAYS)
         ):

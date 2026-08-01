@@ -76,6 +76,7 @@ class Features:
     relationship_missing: bool = False
     days_since_last_activity: float | None = None
     expects_transactional: bool = False
+    expects_transactional_strong: bool = False
     stale_marketing_relationship: bool = False
 
     # --- repetition ---
@@ -334,7 +335,8 @@ def compute_business_features(store: ContextStore, business_id: str | None) -> d
 # User-business relationship (§5.3)
 # --------------------------------------------------------------------------
 
-# §5.3: prefixes/substrings that mean the user is actively expecting something.
+# §5.3: prefixes/substrings that mean the user has a live transactional
+# relationship with this business.
 _EXPECT_MARKERS = (
     "recent_",
     "active_",
@@ -343,9 +345,29 @@ _EXPECT_MARKERS = (
     "prescription_",
     "registered_for",
     "confirmed_",
+    "frequent_",
 )
+
+# Expectation STRENGTH is the personalization lever §2.3c points at when it says
+# the Amazon twins are "both legit, but expectation strength differs", and that
+# the two health rows are "legitimate business_update for both, differing only
+# in urgency". A single boolean flattens that distinction and makes byte-identical
+# text route identically, which is the failure invariant 8 detects.
+#
+# Strong = the user is waiting on something imminent or scheduled, so a status
+# update is worth an interrupt (delivery_expected_today, upcoming_clinic_appointment).
+# Weak = a standing or past relationship, so the same update is digest material
+# (recent_grocery_delivery, prescription_refill).
+_STRONG_EXPECT_MARKERS = (
+    "delivery_expected",
+    "upcoming_",
+    "active_",
+    "confirmed_",
+    "registered_for",
+)
+
 # ...and those that mean a dead or explicitly-rejected marketing relationship.
-_STALE_MARKERS = ("old_", "ignored_", "opted_out")
+_STALE_MARKERS = ("old_", "ignored_", "opted_out", "abandoned_")
 
 
 def compute_relationship(
@@ -362,6 +384,7 @@ def compute_relationship(
             "relationship_missing": False,
             "days_since_last_activity": None,
             "expects_transactional": False,
+            "expects_transactional_strong": False,
             "stale_marketing_relationship": False,
         }
 
@@ -378,6 +401,7 @@ def compute_relationship(
             "relationship_missing": True,
             "days_since_last_activity": None,
             "expects_transactional": False,
+            "expects_transactional_strong": False,
             "stale_marketing_relationship": False,
         }
 
@@ -405,6 +429,7 @@ def compute_relationship(
         "relationship_missing": False,
         "days_since_last_activity": days_since,
         "expects_transactional": any(mk in why_s for mk in _EXPECT_MARKERS),
+        "expects_transactional_strong": any(mk in why_s for mk in _STRONG_EXPECT_MARKERS),
         "stale_marketing_relationship": any(mk in why_s for mk in _STALE_MARKERS),
     }
 

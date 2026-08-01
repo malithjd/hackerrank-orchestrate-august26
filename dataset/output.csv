@@ -20,7 +20,7 @@ msg_030,digest,promotion,The message matches the user's known interests but is s
 msg_045,notify,event,An operational update carries a same-day deadline that affects the user directly.,0.88,message_0146
 msg_052,mute,scam,The sender imitates a known brand from an unverified account and a lookalike sending domain.,0.87,message_0207
 msg_009,digest,personal,"The sender is trusted, but the message has no urgent action or safety relevance.",0.80,message_0074
-msg_071,notify,urgent,A close contact sent a short urgent request that should interrupt the user.,0.87,none
+msg_071,digest,personal,The message is safe casual chat with no urgent action required.,0.80,none
 msg_016,digest,unknown,"The sender is unfamiliar, but the message does not show urgency, payment pressure, or safety risk.",0.82,message_0024
 msg_065,digest,promotion,The message is promotional but matches a topic or business the user has opted into.,0.80,message_0261
 msg_038,mute,forward,The sender has a pattern of repeated forwards or greetings that the user usually ignores.,0.84,message_0131;message_0132
@@ -44,7 +44,7 @@ msg_019,mute,scam,The sender imitates a known brand from an unverified account a
 msg_088,digest,unknown,"The sender is unfamiliar, but the message does not show urgency, payment pressure, or safety risk.",0.82,none
 msg_056,notify,urgent,The sender directly asks this user for a response or action.,0.87,message_0226
 msg_027,digest,promotion,The message is promotional but matches a topic or business the user has opted into.,0.80,message_0272
-msg_050,notify,business_update,A verified business is sending an update that matches the user's recent order history.,0.90,message_0279
+msg_050,digest,business_update,The verified business message is legitimate but does not require immediate attention.,0.82,message_0279
 msg_083,digest,unknown,"The sender is trusted, but the message has no urgent action or safety relevance.",0.78,none
 msg_063,mute,scam,The message pushes an urgent payment through a link or QR code that the user did not initiate.,0.85,message_0182
 msg_033,digest,greeting,The message is a harmless greeting that can be read later.,0.82,message_0121
@@ -74,7 +74,7 @@ msg_067,notify,urgent,A trusted group admin sent a time-sensitive update that sh
 msg_039,digest,unknown,"The sender is trusted, but the message has no urgent action or safety relevance.",0.78,message_0364
 msg_082,digest,unknown,"The sender is trusted, but the message has no urgent action or safety relevance.",0.78,none
 msg_066,mute,promotion,The user has opted out of or repeatedly dismissed similar marketing messages.,0.81,message_0402;message_0257
-msg_049,notify,business_update,A verified business is sending an update that matches the user's recent order history.,0.90,message_0154
+msg_049,digest,business_update,The verified business message is legitimate but does not require immediate attention.,0.82,message_0154
 msg_015,mute,scam,The message asks for urgent OTP or account verification through a suspicious flow.,0.86,message_0045
 msg_051,mute,promotion,The user has opted out of or repeatedly dismissed similar marketing messages.,0.81,message_0257;message_0402
 msg_097,digest,personal,The message is safe casual chat with no urgent action required.,0.80,message_0054
@@ -106,6 +106,6 @@ msg_096,digest,unknown,"The sender is unfamiliar, but the message does not show 
 msg_043,notify,urgent,A trusted group admin sent a time-sensitive update that should interrupt the user.,0.88,message_0129
 msg_077,digest,event,"The message is useful group information, but it is not urgent enough to interrupt the user.",0.84,message_0403
 msg_081,digest,unknown,"The sender is trusted, but the message has no urgent action or safety relevance.",0.78,none
-msg_025,notify,business_update,A verified business is sending an update that matches the user's recent order history.,0.90,message_0239
+msg_025,digest,business_update,The verified business message is legitimate but does not require immediate attention.,0.82,message_0239
 msg_084,digest,unknown,"The sender is unfamiliar, but the message does not show urgency, payment pressure, or safety risk.",0.82,none
 msg_022,digest,unknown,"The sender is unfamiliar, but the message does not show urgency, payment pressure, or safety risk.",0.82,message_0151
