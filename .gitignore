@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+.env
+
+# Scratch/intermediate model output (§3): keep the directory, ignore contents.
+artifacts/*
+!artifacts/.gitkeep

@@ -1,0 +1,141 @@
+"""Every magic number in the system lives here (Master Prompt §10).
+
+Nothing in this module imports anything that touches the network.
+Paths are resolved from the repo root; no absolute paths are hardcoded.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+# --------------------------------------------------------------------------
+# Paths
+# --------------------------------------------------------------------------
+ROOT = Path(__file__).resolve().parents[1]
+DATASET = ROOT / "dataset"
+MEDIA_IMAGES = DATASET / "media" / "images"
+MEDIA_AUDIO = DATASET / "media" / "audio"
+
+ARTIFACTS = ROOT / "artifacts"
+OBSERVATIONS_DIR = ARTIFACTS / "observations"
+TRANSCRIPTS_DIR = ARTIFACTS / "transcripts"
+TRACE_PATH = ARTIFACTS / "trace.jsonl"
+
+EVALS = ROOT / "evals"
+OUTPUT_CSV = DATASET / "output.csv"
+
+# --------------------------------------------------------------------------
+# Model configuration (§5.2)
+# --------------------------------------------------------------------------
+MODEL_ID = "claude-opus-5"
+MAX_TOKENS = 4000
+THINKING = {"type": "adaptive"}
+OUTPUT_CONFIG = {"effort": "medium"}
+MAX_RETRIES = 4
+OBSERVE_WORKERS = 5
+
+# Bump when a prompt template changes; participates in the cache key so that
+# edited prompts invalidate stale observations automatically.
+PROMPT_VERSION = "v1"
+
+# ASR (§5.2)
+ASR_MODEL_SIZE = "small"
+ASR_BEAM_SIZE = 5
+ASR_LANGUAGE = None  # auto-detect: Hinglish and English both appear
+
+# --------------------------------------------------------------------------
+# Vocabularies (§0)
+# --------------------------------------------------------------------------
+ACTIONS = ("notify", "digest", "mute")
+MESSAGE_TYPES = (
+    "personal",
+    "urgent",
+    "event",
+    "payment",
+    "business_update",
+    "promotion",
+    "greeting",
+    "forward",
+    "spam",
+    "scam",
+    "unknown",
+)
+
+# --------------------------------------------------------------------------
+# Confidence bands (§2.4) — verified against sample_messages.csv:
+#   notify min .85 max .91 mean .874
+#   mute   min .81 max .87 mean .836
+#   digest min .78 max .84 mean .816
+# Never emit 0.95 or 1.0.
+# --------------------------------------------------------------------------
+CONFIDENCE_BANDS = {
+    "notify": (0.85, 0.91),
+    "mute": (0.81, 0.87),
+    "digest": (0.78, 0.84),
+}
+CONFIDENCE_DECIMALS = 2
+
+# --------------------------------------------------------------------------
+# Sender trust thresholds (§5.3)
+# --------------------------------------------------------------------------
+TRUST_MIN_N = 3
+TRUST_OPEN_RATE = 0.85
+UNTRUSTED_REPORT_RATE = 0.30
+LOW_VALUE_MEAN_FORWARD = 5.0
+LOW_VALUE_DISMISS_RATE = 0.85
+# Shrink small-n rates toward the global mean: (k*rate + m*prior) / (k + m).
+# m=2 is enough to stop u_053 (n=3) and u_044 (n=2) from reading as extremes.
+TRUST_SHRINKAGE_M = 2.0
+
+# --------------------------------------------------------------------------
+# Business legitimacy thresholds (§5.3)
+# --------------------------------------------------------------------------
+IMPERSONATION_DOMAIN_AGE_DAYS = 60
+IMPERSONATION_ACCOUNT_AGE_DAYS = 90
+IMPERSONATION_MIN_REPORTS = 15
+SMALL_LEGIT_MIN_ACCOUNT_AGE_DAYS = 180
+SMALL_LEGIT_MAX_REPORTS = 2
+
+# --------------------------------------------------------------------------
+# Repetition / opt-out thresholds (§5.3, §5.5)
+# --------------------------------------------------------------------------
+DUP_FUZZ_THRESHOLD = 88  # rapidfuzz token_set_ratio
+REPEAT_MIN_COUNT = 2
+REPEAT_MIN_DISMISS_RATE = 0.60
+OPTOUT_MIN_DISMISSED_30D = 5
+OPTOUT_MAX_OPENED_30D = 2
+CHAIN_FORWARD_COUNT = 5
+
+# Recency window for "the user still expects this transaction" (§5.5 R_BIZ_EXPECTED)
+EXPECTED_TRANSACTION_MAX_DAYS = 30
+
+# --------------------------------------------------------------------------
+# Retrieval (§5.4)
+# --------------------------------------------------------------------------
+RETRIEVAL_WEIGHTS = {
+    "tfidf": 0.45,
+    "fuzz": 0.25,
+    "same_axis": 0.15,
+    "same_risk": 0.10,
+    "recency": 0.05,
+}
+TFIDF_ANALYZER = "char_wb"
+TFIDF_NGRAM_RANGE = (3, 5)
+EVIDENCE_TOP1_THRESHOLD = 0.30
+EVIDENCE_TOP2_THRESHOLD = 0.28
+EVIDENCE_NONE = "none"
+
+# --------------------------------------------------------------------------
+# Post-decision modifiers (§5.5)
+# --------------------------------------------------------------------------
+MODIFIER_CONF_PENALTY = 0.02
+LOAD_TOP_DECILE = 0.90
+
+# --------------------------------------------------------------------------
+# Validation (§5.7)
+# --------------------------------------------------------------------------
+EXPECTED_MESSAGE_COUNT = 110
+REASON_MAX_CHARS = 160
+# §5.5 R_DEFAULT: "if more than ~5 of 110 land here, your observation schema is
+# under-specified". Budget is enforced by eval_invariants #11.
+R_DEFAULT_BUDGET = 5
