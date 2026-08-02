@@ -1,6 +1,6 @@
 # Evaluation report
 
-Generated: 2026-08-01T23:27:56
+Generated: 2026-08-01T23:47:25
 Observation source: `stub`
 
 ## 1. Labelled scoring — `sample_messages.csv` (30 rows)
@@ -12,11 +12,11 @@ Observation source: `stub`
 | metric | value |
 |---|---|
 | action accuracy | **0.867** |
-| message_type accuracy | **0.700** |
-| Brier score (confidence as P(correct)) | 0.1123 |
-| ECE (5 bins) | 0.0297 |
-| reasons drawn verbatim from the bank | 100.0% |
-| reason agreement where action is correct | 0.308 |
+| message_type accuracy | **0.767** |
+| Brier score (confidence as P(correct)) | 0.1102 |
+| ECE (5 bins) | 0.1113 |
+| reasons drawn verbatim from the bank | 23.3% |
+| reason agreement where action is correct | 0.115 |
 
 ### Action precision / recall / F1
 
@@ -43,7 +43,7 @@ Observation source: `stub`
 | forward         |                 0 |       0 |         1 |          0 |          0 |           0 |      0 |      0 |         0 |        0 |
 | greeting        |                 0 |       0 |         1 |          1 |          0 |           0 |      0 |      0 |         0 |        0 |
 | personal        |                 0 |       0 |         0 |          0 |          4 |           0 |      0 |      0 |         0 |        0 |
-| promotion       |                 0 |       0 |         0 |          0 |          2 |           4 |      0 |      0 |         0 |        0 |
+| promotion       |                 0 |       0 |         0 |          0 |          0 |           6 |      0 |      0 |         0 |        0 |
 | scam            |                 0 |       0 |         0 |          0 |          0 |           0 |      3 |      1 |         0 |        0 |
 | spam            |                 0 |       0 |         0 |          0 |          0 |           0 |      0 |      0 |         1 |        0 |
 | unknown         |                 0 |       0 |         0 |          0 |          1 |           0 |      0 |      0 |         0 |        0 |
@@ -54,8 +54,8 @@ Observation source: `stub`
 | action | ours n | ours mean | ours range | sample n | sample mean | sample range |
 |---|---|---|---|---|---|---|
 | notify | 7 | 0.87 | [0.87, 0.87] | 9 | 0.874 | [0.85, 0.91] |
-| digest | 15 | 0.82 | [0.82, 0.82] | 11 | 0.816 | [0.78, 0.84] |
-| mute | 8 | 0.84 | [0.84, 0.84] | 10 | 0.836 | [0.81, 0.87] |
+| digest | 15 | 0.816 | [0.79, 0.82] | 11 | 0.816 | [0.78, 0.84] |
+| mute | 8 | 0.851 | [0.84, 0.87] | 10 | 0.836 | [0.81, 0.87] |
 
 ### Evidence quality
 
@@ -68,8 +68,8 @@ Observation source: `stub`
 | action | count | mean confidence |
 |---|---|---|
 | notify | 24 | 0.870 |
-| digest | 44 | 0.820 |
-| mute | 42 | 0.840 |
+| digest | 44 | 0.809 |
+| mute | 42 | 0.857 |
 
 ### message_type distribution vs the sample's
 
@@ -123,36 +123,36 @@ Observation source: `stub`
 
 ### 10 lowest-confidence decisions (with traces)
 
-- **msg_023** — `digest` / `business_update` / conf 0.82 / rule `R_BIZ_ROUTINE`
-  - reason: A verified business is sending a legitimate but non-urgent update.
-  - trace: `{"sender_trust": "unknown", "biz_risk": "legit", "role": null, "group_type": null, "expects_transactional": true, "opted_out": false, "prior_dup_count": 1, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "same_day", "explicitly_disclaims_urgency": false, "degraded": false, "interrupt_warranted": true, "expects_transactional_strong"`
-- **msg_090** — `digest` / `unknown` / conf 0.82 / rule `R_UNKNOWN_BENIGN`
-  - reason: The sender is unfamiliar, but the message does not show urgency, payment pressure, or safety risk.
+- **msg_090** — `digest` / `unknown` / conf 0.79 / rule `R_UNKNOWN_BENIGN`
+  - reason: A sender this user has reported or dismissed before sent a message with no urgency, payment pressure, or safety risk, but it can be read later.
   - trace: `{"sender_trust": "untrusted", "biz_risk": "unknown", "role": null, "group_type": null, "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "none", "explicitly_disclaims_urgency": true, "degraded": false, "interrupt_warranted": false, "expects_transactional_strong`
-- **msg_075** — `digest` / `business_update` / conf 0.82 / rule `R_BIZ_ROUTINE`
-  - reason: A verified business is sending a legitimate but non-urgent update.
-  - trace: `{"sender_trust": "unknown", "biz_risk": "legit", "role": null, "group_type": null, "expects_transactional": true, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "none", "explicitly_disclaims_urgency": false, "degraded": false, "interrupt_warranted": false, "expects_transactional_strong": f`
-- **msg_099** — `digest` / `event` / conf 0.82 / rule `R_GROUP_INFO`
-  - reason: The message is useful group information, but it is not urgent enough to interrupt the user.
-  - trace: `{"sender_trust": "trusted", "biz_risk": "unknown", "role": null, "group_type": null, "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "same_day", "explicitly_disclaims_urgency": true, "degraded": false, "interrupt_warranted": false, "expects_transactional_stro`
-- **msg_008** — `digest` / `business_update` / conf 0.82 / rule `R_BIZ_ROUTINE`
-  - reason: A verified business is sending a legitimate but non-urgent update.
-  - trace: `{"sender_trust": "unknown", "biz_risk": "legit", "role": null, "group_type": null, "expects_transactional": true, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": true, "group_muted_by_user": 0, "action_deadline": "same_day", "explicitly_disclaims_urgency": false, "degraded": false, "interrupt_warranted": true, "expects_transactional_strong":`
-- **msg_092** — `digest` / `business_update` / conf 0.82 / rule `R_BIZ_ROUTINE`
-  - reason: A verified business is sending a legitimate but non-urgent update.
-  - trace: `{"sender_trust": "unknown", "biz_risk": "legit", "role": null, "group_type": null, "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "none", "explicitly_disclaims_urgency": true, "degraded": false, "interrupt_warranted": false, "expects_transactional_strong": f`
-- **msg_030** — `digest` / `promotion` / conf 0.82 / rule `R_PROMO_OPTIN`
-  - reason: The message is promotional but matches a topic or business the user has opted into.
-  - trace: `{"sender_trust": "mixed", "biz_risk": "unknown", "role": "member", "group_type": "marketplace", "expects_transactional": false, "opted_out": false, "prior_dup_count": 1, "prior_dup_dismiss_rate": 1.0, "forwarded_count": 3, "in_dnd": false, "group_muted_by_user": 1, "action_deadline": "this_week", "explicitly_disclaims_urgency": false, "degraded": true, "image_genre": "other", "caption_image_topic_`
-- **msg_009** — `digest` / `personal` / conf 0.82 / rule `R_CASUAL`
-  - reason: The message is safe casual chat with no urgent action required.
-  - trace: `{"sender_trust": "trusted", "biz_risk": "unknown", "role": "member", "group_type": "sports", "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 1, "action_deadline": "same_day", "explicitly_disclaims_urgency": true, "degraded": false, "interrupt_warranted": false, "expects_transactio`
-- **msg_071** — `digest` / `personal` / conf 0.82 / rule `R_CASUAL`
-  - reason: The message is safe casual chat with no urgent action required.
-  - trace: `{"sender_trust": "mixed", "biz_risk": "unknown", "role": "member", "group_type": "extended_family", "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "tomorrow", "explicitly_disclaims_urgency": false, "degraded": false, "interrupt_warranted": true, "expects_tra`
-- **msg_016** — `digest` / `unknown` / conf 0.82 / rule `R_UNKNOWN_BENIGN`
-  - reason: The sender is unfamiliar, but the message does not show urgency, payment pressure, or safety risk.
+- **msg_016** — `digest` / `unknown` / conf 0.79 / rule `R_UNKNOWN_BENIGN`
+  - reason: A sender this user has reported or dismissed before sent a message with no urgency, payment pressure, or safety risk, but it can be read later.
   - trace: `{"sender_trust": "untrusted", "biz_risk": "unknown", "role": "member", "group_type": "marketplace", "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 2, "in_dnd": true, "group_muted_by_user": 0, "action_deadline": "same_day", "explicitly_disclaims_urgency": false, "degraded": false, "interrupt_warranted": true, "expects_tran`
+- **msg_086** — `digest` / `unknown` / conf 0.79 / rule `R_UNKNOWN_BENIGN`
+  - reason: A verified business is sending a message with no urgency, payment pressure, or safety risk, but it can be read later.
+  - trace: `{"sender_trust": "unknown", "biz_risk": "shortener_promo", "role": null, "group_type": null, "expects_transactional": true, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "none", "explicitly_disclaims_urgency": false, "degraded": true, "interrupt_warranted": false, "expects_transactional_s`
+- **msg_010** — `digest` / `unknown` / conf 0.79 / rule `R_UNKNOWN_BENIGN`
+  - reason: A verified business is sending a message with no urgency, payment pressure, or safety risk, but it can be read later.
+  - trace: `{"sender_trust": "unknown", "biz_risk": "legit", "role": null, "group_type": null, "expects_transactional": true, "opted_out": false, "prior_dup_count": 2, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "none", "explicitly_disclaims_urgency": false, "degraded": false, "interrupt_warranted": false, "expects_transactional_strong": f`
+- **msg_018** — `digest` / `unknown` / conf 0.79 / rule `R_UNKNOWN_BENIGN`
+  - reason: A sender this user has reported or dismissed before sent a message with no urgency, payment pressure, or safety risk, but it can be read later.
+  - trace: `{"sender_trust": "untrusted", "biz_risk": "unknown", "role": "member", "group_type": "marketplace", "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 9, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "same_day", "explicitly_disclaims_urgency": false, "degraded": false, "interrupt_warranted": true, "expects_tra`
+- **msg_088** — `digest` / `unknown` / conf 0.79 / rule `R_UNKNOWN_BENIGN`
+  - reason: A known contact sent a message with no urgency, payment pressure, or safety risk, but it can be read later.
+  - trace: `{"sender_trust": "mixed", "biz_risk": "unknown", "role": "member", "group_type": "marketplace", "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 1, "action_deadline": "none", "explicitly_disclaims_urgency": false, "degraded": true, "interrupt_warranted": false, "expects_transaction`
+- **msg_083** — `digest` / `unknown` / conf 0.79 / rule `R_DEFAULT`
+  - reason: The sender is unfamiliar, but the message does not show urgency, payment pressure, or safety risk.
+  - trace: `{"sender_trust": "trusted", "biz_risk": "unknown", "role": "admin", "group_type": "coworker", "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "none", "explicitly_disclaims_urgency": false, "degraded": true, "interrupt_warranted": false, "expects_transactional`
+- **msg_017** — `digest` / `unknown` / conf 0.79 / rule `R_UNKNOWN_BENIGN`
+  - reason: A sender this user has reported or dismissed before sent a message with no urgency, payment pressure, or safety risk, but it can be read later.
+  - trace: `{"sender_trust": "untrusted", "biz_risk": "unknown", "role": "member", "group_type": "marketplace", "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 1, "action_deadline": "same_day", "explicitly_disclaims_urgency": false, "degraded": false, "interrupt_warranted": true, "expects_tra`
+- **msg_087** — `digest` / `unknown` / conf 0.79 / rule `R_UNKNOWN_BENIGN`
+  - reason: A sender this user has reported or dismissed before sent a message with no urgency, payment pressure, or safety risk, but it can be read later.
+  - trace: `{"sender_trust": "untrusted", "biz_risk": "unknown", "role": "member", "group_type": "real_estate", "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 1, "action_deadline": "none", "explicitly_disclaims_urgency": false, "degraded": true, "interrupt_warranted": false, "expects_transac`
+- **msg_082** — `digest` / `unknown` / conf 0.79 / rule `R_DEFAULT`
+  - reason: The sender is unfamiliar, but the message does not show urgency, payment pressure, or safety risk.
+  - trace: `{"sender_trust": "trusted", "biz_risk": "unknown", "role": "admin", "group_type": "coworker", "expects_transactional": false, "opted_out": false, "prior_dup_count": 0, "prior_dup_dismiss_rate": 0.0, "forwarded_count": 0, "in_dnd": false, "group_muted_by_user": 0, "action_deadline": "none", "explicitly_disclaims_urgency": false, "degraded": true, "interrupt_warranted": false, "expects_transactional`
 
 ## 3. Invariants
 
@@ -175,7 +175,7 @@ Observation source: `stub`
 [PASS] 2b msg_046 (OTP from TRUSTED family contact u_041) -> mute/scam via R_CRED
        (mute/scam/R_CRED sender_trust=mixed)
 [PASS] 2b msg_046 confidence == msg_015 (same rule, same label, same confidence)
-       (0.84 vs 0.84)
+       (0.87 vs 0.87)
 [PASS] 2b flipping sender_trust changes no Tier-1 action or message_type
 [PASS] 2c trusted-but-not-urgent rows all -> digest, none fired Tier 3
 [PASS] 2c at least four were blocked by explicitly_disclaims_urgency
@@ -193,7 +193,7 @@ Observation source: `stub`
 [PASS] 11 R_DEFAULT is not pathological (<= 25% of rows)
        (1/110 = 1%: msg_083)
 [PASS] 12 running run.py twice produces a byte-identical output.csv
-       (13652 vs 13652 bytes)
+       (15805 vs 15805 bytes)
 ======================================================================================
 21/21 invariants pass
 ```

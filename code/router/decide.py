@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from router import config
-from router.reasons import reason_for
+from router.reasons import reason_for, resolve_reason
 from router.schemas import MessageObservation, TextObservation
 
 
@@ -62,10 +62,13 @@ class Decision:
     reason_key: str
     evidence_ids: list[str] = field(default_factory=list)
     trace: dict[str, Any] = field(default_factory=dict)
+    sender_kind: str | None = None
 
     @property
     def reason(self) -> str:
-        return reason_for(self.reason_key)
+        # Tier 0/1 keys resolve to fixed sentences; everything else composes
+        # sender + signal + consequence. See reasons.resolve_reason.
+        return resolve_reason(self.sender_kind, self.reason_key, self.action)
 
     def evidence_str(self) -> str:
         return ";".join(self.evidence_ids) if self.evidence_ids else config.EVIDENCE_NONE
@@ -94,6 +97,34 @@ TIER_CONFIDENCE: dict[str, float] = {
     "mute": 0.84,     # Tiers 0-2
     "digest": 0.82,   # Tier 4
 }
+
+# SUGGESTION 3: flat bands are well-centred (ECE 0.030) but carry no
+# discrimination, which is what the Brier regression measured. One structural
+# step, keyed on CONTROL FLOW rather than on 24 tuned per-rule numbers:
+#
+#   +step  a Tier-0/Tier-1 decision — a deterministic content guard fired
+#          (injection, credential request, impersonation), the highest-precision
+#          path in the system
+#   -step  a fallback/default path — R_DEFAULT or R_UNKNOWN_BENIGN, i.e. nothing
+#          was positively recognised
+#
+# Two rule sets, one constant. Every emitted value still lands inside its
+# action's observed band, which invariant 10 checks.
+CONFIDENCE_STEP = 0.03
+_HIGH_PRECISION_RULES = frozenset(
+    {"R_INJECT", "R_CRED", "R_IMPERSONATE", "R_PAYPRESS", "R_LOTTERY", "R_FAKESUPPORT"}
+)
+_FALLBACK_RULES = frozenset({"R_DEFAULT", "R_UNKNOWN_BENIGN"})
+
+
+def _confidence_for(action: str, rule_id: str) -> float:
+    base = TIER_CONFIDENCE[action]
+    if rule_id in _HIGH_PRECISION_RULES:
+        base += CONFIDENCE_STEP
+    elif rule_id in _FALLBACK_RULES:
+        base -= CONFIDENCE_STEP
+    lo, hi = config.CONFIDENCE_BANDS[action]
+    return round(min(max(base, lo), hi), config.CONFIDENCE_DECIMALS)
 
 # --------------------------------------------------------------------------
 # Group classification (§5.5 rule 12)
@@ -130,6 +161,45 @@ def _group_kind(group_type: str | None) -> str:
     if any(t in g for t in _SOCIETY_TOKENS):
         return "society"
     return "social"
+
+
+def _sender_kind(feat: Any) -> str:
+    """Slot-1 sender clause key, derived from input schema fields.
+
+    Keyed on trust / verification / relationship features — all inputs — so it
+    generalizes to senders the sample never contained. Never consulted by
+    Tier 0 or Tier 1, whose reasons are fixed and sender-independent.
+    """
+    if feat.business_id is not None:
+        if feat.biz_risk == "impersonation":
+            return "unverified_business"
+        if feat.biz_risk in {"legit", "shortener_promo"} or feat.verified == 1:
+            return "verified_business"
+        if feat.relationship_missing:
+            return "first_contact"
+        return "known_business"
+
+    trust = feat.sender_trust
+    if trust == "trusted":
+        kind = _group_kind(feat.group_type)
+        if feat.role == "admin":
+            return "school_admin" if kind == "school" else "trusted_admin"
+        if kind == "work":
+            return "work_contact"
+        if kind == "social" and feat.conversation_type in {"personal", "group"}:
+            return "close_contact"
+        return "trusted_sender"
+    if trust == "low_value":
+        return "low_value_sender"
+    if trust == "untrusted":
+        return "untrusted_sender"
+    if feat.sender_is_cold or feat.relationship_missing:
+        return "first_contact"
+    if trust == "unknown":
+        return "unfamiliar"
+    # `mixed` — history exists and is neither clean nor damning. That is a real
+    # class (the family contact, the marketplace seller), not a fallback.
+    return "known_contact"
 
 
 # --------------------------------------------------------------------------
@@ -294,7 +364,7 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
             if source is not None and getattr(source, "injection_attempt", False):
                 quote = getattr(source, "injection_quote", None)
                 break
-        conf = TIER_CONFIDENCE["mute"]
+        conf = _confidence_for("mute", "R_INJECT")
         return Decision(
             action="mute",
             message_type="scam",
@@ -391,7 +461,7 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
             and (feat.biz_messages_opened_30d or 0) <= config.OPTOUT_MAX_OPENED_30D
         )
     ):
-        return _finalize("R_OPTOUT", "mute", "promotion", "opted_out_marketing", feat, evidence, trace, obs)
+        return _finalize("R_OPTOUT", "mute", "promotion", "optout_marketing", feat, evidence, trace, obs)
 
     # 9. R_REPEAT — the user has seen this before and dismissed it.
     if (
@@ -437,7 +507,7 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
             subtype = _urgent_subtype(prim, feat.group_type)
             return _finalize(
                 "R_DIRECT_URGENT", "notify", subtype,
-                "direct_ask", feat, evidence, trace, obs,
+                "direct_request", feat, evidence, trace, obs,
             )
 
         # 12. R_ADMIN_OPS — trusted admin, operational, same-day.
@@ -449,7 +519,7 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
         ):
             kind = _group_kind(feat.group_type)
             if kind == "school":
-                return _finalize("R_ADMIN_OPS", "notify", "event", "school_same_day", feat, evidence, trace, obs)
+                return _finalize("R_ADMIN_OPS", "notify", "event", "same_day_ops", feat, evidence, trace, obs)
             mtype = "urgent" if kind == "society" else "event"
             return _finalize("R_ADMIN_OPS", "notify", mtype, "admin_time_sensitive", feat, evidence, trace, obs)
 
@@ -464,7 +534,7 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
             # Collapsed to the majority type+reason (3 of 4 firings); the
             # booking variant keyed on a hand-listed keyword set.
             return _finalize("R_BIZ_EXPECTED", "notify", "business_update",
-                             "biz_matches_orders", feat, evidence, trace, obs)
+                             "expected_transaction", feat, evidence, trace, obs)
 
         # 14. R_WORK — work context with a deadline or dependency.
         if (
@@ -484,11 +554,11 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
             and prim.requests_action_from_recipient
             and prim.action_deadline in {"same_day", "tomorrow", "unspecified"}
         ):
-            return _finalize("R_CLOSE_URGENT", "notify", "urgent", "close_contact_urgent", feat, evidence, trace, obs)
+            return _finalize("R_CLOSE_URGENT", "notify", "urgent", "direct_request", feat, evidence, trace, obs)
 
         # Operational announcement with a same-day deadline from a non-admin.
         if prim.is_operational_announcement and prim.action_deadline == "same_day" and feat.sender_trust in {"trusted", "mixed"}:
-            return _finalize("R_ADMIN_OPS", "notify", "event", "operational_same_day", feat, evidence, trace, obs)
+            return _finalize("R_ADMIN_OPS", "notify", "event", "same_day_ops", feat, evidence, trace, obs)
 
         # 17. R_DIRECT_ASK — direct ask of this user, no explicit deadline.
         if (
@@ -496,7 +566,7 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
             and prim.requests_action_from_recipient
             and feat.sender_trust in {"trusted", "mixed"}
         ):
-            return _finalize("R_DIRECT_ASK", "notify", "personal", "direct_ask", feat, evidence, trace, obs)
+            return _finalize("R_DIRECT_ASK", "notify", "personal", "direct_request", feat, evidence, trace, obs)
 
     # ======================================================================
     # TIER 4 — DIGEST (the floor)
@@ -508,22 +578,32 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
     ):
         # Collapsed to the majority reason (6 of 8 firings).
         return _finalize("R_BIZ_ROUTINE", "digest", "business_update",
-                         "biz_legit_non_urgent", feat, evidence, trace, obs)
+                         "biz_routine", feat, evidence, trace, obs)
 
     # 19. R_PROMO_OPTIN — promotional into a live relationship.
     if prim.is_promotional_offer:
         # Collapsed to the majority reason (3 of 6 firings); the previous
         # three-way split keyed on marketplace membership and business_id.
-        return _finalize("R_PROMO_OPTIN", "digest", "promotion", "promo_opted_in",
+        return _finalize("R_PROMO_OPTIN", "digest", "promotion", "promo_relevant",
                          feat, evidence, trace, obs)
 
     # 20. R_GROUP_INFO — group/operational info without same-day urgency.
     if prim.is_operational_announcement:
-        return _finalize("R_GROUP_INFO", "digest", "event", "group_info_not_urgent", feat, evidence, trace, obs)
+        return _finalize("R_GROUP_INFO", "digest", "event", "group_info", feat, evidence, trace, obs)
 
     # 21. R_GREETING
     if prim.is_greeting_or_blessing:
-        return _finalize("R_GREETING", "digest", "greeting", "harmless_greeting", feat, evidence, trace, obs)
+        return _finalize("R_GREETING", "digest", "greeting", "greeting", feat, evidence, trace, obs)
+
+    # SUGGESTION 2 (A5, structural half only): an attached ITEM PHOTO is a
+    # promotion signal keyed on schema fields (media_type + the image
+    # observation's genre). The deleted half was the marketplace GROUP
+    # membership test, which was the actual single-row fit.
+    if img is not None and img.poster_genre in {
+        "product_or_item_photo", "real_estate_listing", "promotional_ad"
+    } and not prim.is_operational_announcement and not prim.mentions_safety_or_emergency:
+        return _finalize("R_PROMO_OPTIN", "digest", "promotion", "promo_relevant",
+                         feat, evidence, trace, obs)
 
     # 22. R_CASUAL
     if prim.is_casual_social_chat:
@@ -531,12 +611,12 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
         # four labelled rows, plus a type split. Collapsed to the sentence that
         # restates the guard. (safe_casual_chat and trusted_but_not_urgent tied
         # at 3 firings each; the former is what the rule actually detects.)
-        return _finalize("R_CASUAL", "digest", "personal", "safe_casual_chat",
+        return _finalize("R_CASUAL", "digest", "personal", "casual_chat",
                          feat, evidence, trace, obs)
 
     # 23. R_UNKNOWN_BENIGN — unfamiliar sender, no risk affordances at all.
     if feat.sender_trust in {"untrusted", "unknown", "mixed"} or feat.relationship_missing:
-        return _finalize("R_UNKNOWN_BENIGN", "digest", "unknown", "unfamiliar_but_benign", feat, evidence, trace, obs)
+        return _finalize("R_UNKNOWN_BENIGN", "digest", "unknown", "no_risk_signal", feat, evidence, trace, obs)
 
     # 24. R_DEFAULT — nothing matched. Logged loudly by the pipeline.
     # Single reason: the fallback makes no claim about the sender, because by
@@ -607,14 +687,21 @@ def _finalize(
     trace["rule_id"] = rule_id
     trace["observation_source"] = obs.source
 
+    # Slot 1 is computed only for composing tiers. Tier-1 safety reasons are
+    # fixed sentences, so they never consult sender trust — the reason string
+    # is as trust-independent as the action and the message_type.
+    sender_kind = None if rule_id in _TIER1 else _sender_kind(feat)
+    trace["sender_kind"] = sender_kind
+
     # Confidence follows the FINAL action, so a downgraded notify reports
     # digest-level confidence. No clamp: a constant cannot leave its own band.
     return Decision(
         action=action,
         message_type=message_type,
-        confidence=round(TIER_CONFIDENCE[action], config.CONFIDENCE_DECIMALS),
+        confidence=_confidence_for(action, rule_id),
         rule_id=rule_id,
         reason_key=reason_key,
         evidence_ids=list(evidence.ids),
         trace=trace,
+        sender_kind=sender_kind,
     )

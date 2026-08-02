@@ -66,6 +66,114 @@ PATTERN_MUTE_REASONS = frozenset(
 )
 
 
+# ==========================================================================
+# Composed reasons — sender clause + signal clause + consequence clause
+#
+# The 24 gold sentences decompose into three slots:
+#
+#   sender      driven by trust / verification / relationship features
+#   signal      restates the guard that actually fired
+#   consequence a pure function of the final action
+#
+# Composing is not refitting. What was deleted in the de-overfitting pass was
+# branching keyed on GOLD PHRASING — picking between two sentences because two
+# labelled rows used them. Every arm below is entailed by an input feature or by
+# the firing rule, so it generalizes to senders and signals the sample never
+# contained.
+#
+# IMPORTANT EXCLUSION: Tier-0 and Tier-1 (injection + safety) do NOT compose.
+# They use fixed sentences, because a sender clause is keyed on trust and those
+# tiers must produce byte-identical output regardless of who sent the message —
+# that is the threat-model claim, and invariant 1b asserts it directly. A
+# trusted contact's OTP request and a scammer's must not even be worded
+# differently.
+# ==========================================================================
+
+# --- slot 1: sender, keyed on trust / verification / relationship ----------
+# (subject noun phrase, verb) — both singular, so any signal composes cleanly.
+SENDER_CLAUSES: dict[str, tuple[str, str]] = {
+    "trusted_admin": ("A trusted group admin", "sent"),
+    "school_admin": ("A school admin", "sent"),
+    "work_contact": ("A work contact", "sent"),
+    "close_contact": ("A close contact", "sent"),
+    "trusted_sender": ("A trusted sender", "sent"),
+    "verified_business": ("A verified business", "is sending"),
+    "known_business": ("A business the user knows", "is sending"),
+    "unverified_business": ("An unverified business account", "is sending"),
+    "low_value_sender": ("A sender whose messages this user routinely ignores", "sent"),
+    "untrusted_sender": ("A sender this user has reported or dismissed before", "sent"),
+    "first_contact": ("A first-time sender", "sent"),
+    "known_contact": ("A known contact", "sent"),
+    "unfamiliar": ("An unfamiliar sender", "sent"),
+    "sender": ("The sender", "sent"),
+}
+
+# --- slot 2: signal, restating the guard that fired -----------------------
+SIGNAL_CLAUSES: dict[str, str] = {
+    # notify signals
+    "time_sensitive": "a time-sensitive update",
+    "same_day_ops": "a same-day operational update",
+    "direct_request": "a direct request for this user to act",
+    "work_deadline": "a message carrying a direct deadline or meeting dependency",
+    "safety_notice": "a safety or emergency notice",
+    "expected_transaction": "an update that matches the user's recent order or booking history",
+    "payment_deadline": "a payment that falls due today",
+    # digest signals
+    "group_info": "useful group information with no immediate deadline",
+    "greeting": "a harmless greeting",
+    "casual_chat": "safe casual chat with no action required",
+    "biz_routine": "a legitimate but non-urgent business update",
+    "promo_relevant": "a promotional offer that matches the user's interests",
+    "no_risk_signal": "a message with no urgency, payment pressure, or safety risk",
+    # mute signals (Tier 2 only — Tier 0/1 use FIXED_REASONS)
+    "chain_forward": "a chain forward of the kind this user never opens",
+    "optout_marketing": "marketing of a kind the user has opted out of or repeatedly dismissed",
+    "repeat_dismissed": "a message closely similar to ones this user has already dismissed",
+    "unwanted_push": "an unwanted promotional push",
+}
+
+# --- slot 3: consequence, a pure function of the final action -------------
+CONSEQUENCE_CLAUSES: dict[str, str] = {
+    "notify": "so it should interrupt the user",
+    "digest": "but it can be read later",
+    "mute": "so it is suppressed rather than shown",
+}
+
+# Tier-0 and Tier-1 sentences, verbatim from the gold bank. Fixed, never
+# composed, never sender-dependent.
+FIXED_REASONS = frozenset({
+    "router_instruction",
+    "otp_suspicious_flow",
+    "fake_support_pressure",
+    "first_contact_scam",
+    "brand_impersonation",
+    "payment_pressure",
+    "prize_lure",
+})
+
+
+def compose_reason(sender_kind: str | None, signal_key: str, action: str) -> str:
+    """Build a reason from its three slots. Deterministic and total."""
+    subject, verb = SENDER_CLAUSES.get(sender_kind or "sender", SENDER_CLAUSES["sender"])
+    signal = SIGNAL_CLAUSES.get(signal_key)
+    if signal is None:
+        # Unknown signal: fall back to the bank rather than emit a broken clause.
+        return REASONS.get(signal_key, REASONS["unfamiliar_but_benign"])
+    consequence = CONSEQUENCE_CLAUSES.get(action, CONSEQUENCE_CLAUSES["digest"])
+    sentence = f"{subject} {verb} {signal}, {consequence}."
+    if len(sentence) > config.REASON_MAX_CHARS:
+        # Degrade to the signal + consequence rather than truncate mid-word.
+        sentence = f"The message is {signal}, {consequence}."
+    return sentence
+
+
+def resolve_reason(sender_kind: str | None, signal_key: str, action: str) -> str:
+    """The single entry point decide.Decision uses."""
+    if signal_key in FIXED_REASONS:
+        return REASONS[signal_key]
+    return compose_reason(sender_kind, signal_key, action)
+
+
 def reason_for(key: str) -> str:
     try:
         return REASONS[key]
@@ -90,4 +198,19 @@ def _validate_bank() -> None:
         assert ". " not in sentence, f"{key}: reason contains more than one sentence"
 
 
+def _validate_composition() -> None:
+    """Every (sender, signal, action) triple must yield a well-formed sentence."""
+    for sender in SENDER_CLAUSES:
+        for signal in SIGNAL_CLAUSES:
+            for action in ("notify", "digest", "mute"):
+                out = compose_reason(sender, signal, action)
+                assert out.endswith("."), (sender, signal, action, out)
+                assert "\n" not in out and "\r" not in out, (sender, signal, out)
+                assert len(out) <= config.REASON_MAX_CHARS, (len(out), out)
+                assert ". " not in out, (sender, signal, out)
+                assert "msg_" not in out and "message_0" not in out, out
+                assert "  " not in out, out
+
+
 _validate_bank()
+_validate_composition()

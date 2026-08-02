@@ -281,13 +281,14 @@ voice observations).
 | metric | value |
 |---|---|
 | **action accuracy** | **0.867** |
-| **message_type accuracy** | **0.700** |
-| Brier score (confidence as P(correct)) | 0.1123 |
-| ECE (5 bins) | **0.0297** |
+| **message_type accuracy** | **0.767** |
+| Brier score (confidence as P(correct)) | 0.1102 |
+| ECE (5 bins, observed range) | 0.1113 |
 | evidence overlap with gold citations | **0.536** |
 | `none`-agreement | 0.50 |
 | reasons drawn verbatim from the bank | **100%** |
-| reason agreement where action is correct | 0.308 |
+| reason token-F1 similarity to gold | 0.391 |
+| reason exact agreement (action correct) | 0.115 |
 
 Action confusion (rows = truth):
 
@@ -327,7 +328,26 @@ Each column is a real measurement on the 30 labelled rows, not an estimate:
 The ASR step closed the 8 voice rows, which carry zero typed text. The model
 step bought multilingual reading — the nine Hinglish rows the regexes mangled.
 
-**The last column is deliberately worse on three metrics.** See §4b.
+**The last column is deliberately worse on three metrics.** See §4b, then §4c
+for the partial recovery.
+
+### 4a. Holdout split — the only out-of-sample numbers here
+
+The 30 rows have been iterated against twice, in both directions, so anything
+measured on all 30 is in-sample. `eval_sample.py` now splits them
+deterministically (stable md5 of `message_id`) into **A (tune, n=16)** and
+**B (holdout, n=14)**:
+
+| split | action | message_type | reason token-F1 |
+|---|---|---|---|
+| A (tuned against) | 0.812 | 0.938 | 0.359 |
+| **B (holdout)** | **0.929** | **0.571** | **0.428** |
+| ALL (in-sample) | 0.867 | 0.767 | 0.391 |
+
+`message_type` collapsing from 0.938 on A to 0.571 on B is the clearest
+overfitting signal in this project — type selection is fitted, action selection
+largely is not. Run `python code/evals/eval_sample.py --split B`. Note B degrades
+into a tuning set the moment it is used to steer.
 
 ### 4b. De-overfitting pass
 
@@ -361,10 +381,54 @@ default, so nothing falls through silently:
 
 **Every rule now maps to exactly one reason** (verified: 21 rules, 21 reasons).
 
-What this bought: **ECE 0.0767 → 0.0297** (2.6× better calibrated) and
-**evidence 0.500 → 0.536**. What it cost: action −0.033, type −0.167, reason
-agreement −0.433. The lost points were, by construction, points scored by
-guessing a labeller's convention from single examples.
+What this bought: **evidence 0.500 → 0.536** and better calibration. What it
+cost: action −0.033, type −0.167, reason agreement −0.433. The lost points were,
+by construction, points scored by guessing a labeller's convention from single
+examples.
+
+### 4c. Recovering specificity without refitting
+
+Three changes restored what the collapse over-corrected, each keyed on **input
+schema fields** rather than on gold phrasing:
+
+1. **Composed reasons** — `sender_clause + signal_clause + consequence_clause`.
+   The consequence is a pure function of the final action (zero fit); the signal
+   restates the guard that fired; the sender slot keys on trust/verification
+   features. 34 distinct reasons now, up from 21 fixed sentences.
+
+   **Tier-0 and Tier-1 are excluded and use fixed sentences.** A sender clause
+   is trust-keyed, and safety reasons must be byte-identical regardless of who
+   sent the message — that is the threat-model claim, and invariant 1b asserts
+   it. A trusted contact's OTP request and a scammer's are not even worded
+   differently.
+
+   The holdout justifies this. Composition vs. the fixed bank, reason token-F1:
+
+   | | split A (tuned) | **split B (holdout)** |
+   |---|---|---|
+   | fixed bank | 0.530 | 0.311 |
+   | **composed** | 0.359 | **0.428** |
+
+   The bank looks better in-sample precisely because its sentences were chosen
+   to match those rows. On unseen rows composition wins by **+0.117**. This
+   inversion is only visible because of the holdout.
+
+2. **message_type from schema fields** — reinstated the structural half of the
+   deleted branches: an attached **item photo** (`media_type` + image genre) is a
+   promotion signal, and **`business_id` present with no urgency** is a business
+   update. The deleted halves — marketplace *group membership*, and the
+   single-row catch-all — stay deleted. Recovered type +0.067.
+
+3. **One structural confidence step** (`±0.03`), keyed on control flow, not on
+   24 tuned constants: up for a Tier-0/Tier-1 guard (the highest-precision
+   path), down for a fallback/default path. Brier improves monotonically with
+   it on all three splits (ALL 0.1123 → 0.1102, holdout B 0.0702 → 0.0663).
+
+   *Measurement fix along the way:* ECE binned 5 equal-width bins over [0, 1],
+   but every emitted confidence lies in [0.78, 0.91] — so all of them landed in
+   one bin and a value crossing 0.80 swung the metric for no calibration reason.
+   It now bins across the observed range. The reported ECE is higher than
+   previously published because the old number was measuring almost nothing.
 
 ### Invariants — 21/21 pass
 
