@@ -10,3 +10,6 @@ artifacts/*
 
 # Submission bundle (regenerate with the zip command in code/README.md)
 code.zip
+
+# Working brief — kept local, never published
+Master Prompt.md
