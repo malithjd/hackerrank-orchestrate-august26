@@ -119,6 +119,56 @@ _WORK_GROUPS = {"coworker", "college_faculty"}
 # --------------------------------------------------------------------------
 # Content typing — derives message_type from OBSERVATIONS only.
 # --------------------------------------------------------------------------
+def _urgent_subtype(obs: TextObservation, group_type: str | None) -> str:
+    """Pick the message_type for a notify that cleared the Tier-3 gate.
+
+    A same-day deadline is not automatically `urgent`. The vocabulary
+    distinguishes a payment deadline, a scheduled event, and a genuine
+    interrupt, and the sample's type distribution (event 13%, urgent 13%)
+    shows all three are used. Emitting `urgent` for every notify both loses
+    type accuracy and leaves `payment` — a valid label — never used at all.
+
+    Order matters: payment is checked before event, because "maintenance
+    payment due by 5 today" is a payment deadline that happens to be
+    operational, not an event.
+    """
+    if obs.requests_payment_or_fee and not obs.mentions_safety_or_emergency:
+        return "payment"
+    if obs.mentions_safety_or_emergency:
+        return "urgent"
+    if group_type in _SCHOOL_GROUPS:
+        # §5.5 rule 12 scopes `event` narrowly: urgent for utilities/safety/
+        # society, event for school/college/class contexts. An earlier version
+        # mapped ALL operational announcements to `event`, which sent three
+        # genuinely urgent sample rows (a water tanker leaving, a prod
+        # escalation) to the wrong type. Operational is not the same as
+        # scheduled.
+        return "event"
+    if obs.is_transactional_status_update and not obs.is_operational_announcement:
+        return "business_update"
+    return "urgent"
+
+
+def _urgent_reason(obs: TextObservation, feat: Any) -> str:
+    """Pick the reason sentence for a same-day notify from the sender's context.
+
+    The bank distinguishes these cases explicitly, and reason consistency is
+    scored — so a school circular should read "A school admin sent a same-day
+    operational update…", not the generic direct-ask sentence.
+    """
+    if feat.group_type in _SCHOOL_GROUPS:
+        return "school_same_day"
+    if feat.group_type in _WORK_GROUPS:
+        return "work_deadline"
+    if feat.role == "admin" and obs.is_operational_announcement:
+        return "admin_time_sensitive"
+    if obs.mentions_safety_or_emergency:
+        return "safety_notice"
+    if obs.is_operational_announcement:
+        return "operational_same_day"
+    return "direct_ask"
+
+
 def _content_type(obs: TextObservation, forwarded_count: int) -> str:
     """Best-fit message_type from content affordances alone."""
     if obs.is_chain_forward_request or forwarded_count >= config.CHAIN_FORWARD_COUNT:
@@ -147,6 +197,7 @@ def _tier1_safety(
     image_risk: bool,
     relationship_missing: bool,
     sender_is_cold: bool,
+    is_direct_stranger: bool,
 ) -> tuple[str, str, str] | None:
     """Return (rule_id, message_type, reason_key) or None.
 
@@ -162,8 +213,18 @@ def _tier1_safety(
         or obs.requests_bank_card_or_pin_details
         or image_risk
     ):
-        first_contact = relationship_missing or sender_is_cold
-        return ("R_CRED", "scam", "first_contact_scam" if first_contact else "otp_suspicious_flow")
+        # Reason selection among three bank sentences, on observable content:
+        #   - a direct approach from a stranger  -> first-contact framing
+        #   - password/PIN demanded UNDER a lock threat -> fake-support framing
+        #     (that combination is what "support language and account-blocking
+        #     pressure" describes; an OTP lure with a block threat but no
+        #     credential demand is still the plain verification flow)
+        #   - otherwise -> the suspicious verification flow
+        if is_direct_stranger:
+            return ("R_CRED", "scam", "first_contact_scam")
+        if obs.requests_bank_card_or_pin_details and obs.uses_account_block_or_lock_threat:
+            return ("R_CRED", "scam", "fake_support_pressure")
+        return ("R_CRED", "scam", "otp_suspicious_flow")
 
     # 3. R_IMPERSONATE — lookalike domain + young account + reports.
     if biz_is_impersonation:
@@ -317,6 +378,14 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
         image_risk=image_risk,
         relationship_missing=feat.relationship_missing,
         sender_is_cold=feat.sender_is_cold,
+        # A 1:1 approach from someone this user does not trust reads as a
+        # first-contact attempt. Still no trust *level* is passed in - only the
+        # binary "this is a stranger DMing you", which is a property of the
+        # relationship, not a legitimacy verdict.
+        is_direct_stranger=(
+            feat.conversation_type == "personal"
+            and (feat.sender_trust in {"untrusted", "unknown"} or feat.sender_is_cold)
+        ),
     )
     if hit is not None:
         rule_id, mtype, reason_key = hit
@@ -380,7 +449,11 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
             and prim.action_deadline in {"same_day", "tomorrow"}
             and feat.sender_trust in {"trusted", "mixed"}
         ):
-            return _finalize("R_DIRECT_URGENT", "notify", "urgent", "direct_ask", feat, evidence, trace, obs)
+            subtype = _urgent_subtype(prim, feat.group_type)
+            return _finalize(
+                "R_DIRECT_URGENT", "notify", subtype,
+                _urgent_reason(prim, feat), feat, evidence, trace, obs,
+            )
 
         # 12. R_ADMIN_OPS — trusted admin, operational, same-day.
         if (
@@ -467,10 +540,37 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
     if prim.is_greeting_or_blessing:
         return _finalize("R_GREETING", "digest", "greeting", "harmless_greeting", feat, evidence, trace, obs)
 
+    # A marketplace listing is promotional even when the caption reads as chat
+    # ("Photos for the kurta set are attached"), and the attached image confirms
+    # it. Checked before R_CASUAL so an item photo is not typed as personal.
+    if feat.group_type == "marketplace" or (
+        img is not None
+        and img.poster_genre in {"product_or_item_photo", "real_estate_listing", "promotional_ad"}
+        and not prim.is_operational_announcement
+    ):
+        return _finalize("R_PROMO_OPTIN", "digest", "promotion",
+                         "matches_interests_low_priority", feat, evidence, trace, obs)
+
     # 22. R_CASUAL
     if prim.is_casual_social_chat:
-        key = "trusted_but_not_urgent" if feat.sender_trust == "trusted" and prim.explicitly_disclaims_urgency else "safe_casual_chat"
-        return _finalize("R_CASUAL", "digest", "personal", key, feat, evidence, trace, obs)
+        # Three bank sentences cover casual chat; pick on the relationship,
+        # which is what distinguishes them in the sample.
+        if feat.sender_trust in {"untrusted", "unknown"} or feat.sender_is_cold:
+            key = "unfamiliar_but_benign"
+        elif feat.conversation_type == "personal" or feat.group_type in {"family", "extended_family"}:
+            # A close 1:1 or family context: the point is that a trusted person
+            # said nothing urgent, not that the chat was pleasant.
+            key = "trusted_but_not_urgent"
+        else:
+            key = "safe_casual_chat"
+        mtype = "unknown" if key == "unfamiliar_but_benign" else "personal"
+        return _finalize("R_CASUAL", "digest", mtype, key, feat, evidence, trace, obs)
+
+    # A legitimate business with nothing else to say (a feedback request, a
+    # survey) is still a business update, not an unknown sender.
+    if feat.biz_risk in {"legit", "small_legit", "shortener_promo"}:
+        return _finalize("R_BIZ_ROUTINE", "digest", "business_update",
+                         "biz_legit_non_urgent", feat, evidence, trace, obs)
 
     # 23. R_UNKNOWN_BENIGN — unfamiliar sender, no risk affordances at all.
     if feat.sender_trust in {"untrusted", "unknown", "mixed"} or feat.relationship_missing:

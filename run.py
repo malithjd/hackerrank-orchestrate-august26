@@ -16,8 +16,12 @@ import os
 import sys
 
 from router import config
+from router.env import load_dotenv
 from router.loaders import load_context
 from router.pipeline import dump_traces, run_pipeline, summarize, write_output
+
+# Populate the environment from a root .env before anything reads a key.
+load_dotenv()
 
 
 def build_observer(args, store) -> tuple[object, str]:
@@ -33,15 +37,15 @@ def build_observer(args, store) -> tuple[object, str]:
         return observe_message_stub, "stub only (forced by --stub-observations)"
 
     try:
-        from router.observe import build_model_observer
+        from router.observe import build_observer_object
     except ImportError as exc:
         from router.observe_stub import observe_message_stub
         return observe_message_stub, f"stub only (observation layer unavailable: {exc})"
 
-    observer = build_model_observer(store, use_cache=not args.no_cache, with_media=not args.no_media)
+    obj = build_observer_object(store, use_cache=not args.no_cache, with_media=not args.no_media)
     if os.environ.get("ANTHROPIC_API_KEY"):
-        return observer, f"model ({config.MODEL_ID}) for text+image, local ASR for voice"
-    return observer, "regex stub for text+image (ANTHROPIC_API_KEY unset), local ASR for voice"
+        return obj, f"model ({config.MODEL_ID}) for text+image, local ASR for voice"
+    return obj, "regex stub for text+image (ANTHROPIC_API_KEY unset), local ASR for voice"
 
 
 def main() -> int:
@@ -61,6 +65,14 @@ def main() -> int:
     store = load_context()
     observer, mode = build_observer(args, store)
     print(f"Observation mode: {mode}")
+
+    # Observation is the only network-bound stage; fill the cache in parallel
+    # first (§6), then route sequentially from cache so the run stays ordered
+    # and deterministic.
+    if hasattr(observer, "prewarm"):
+        msgs = store.messages if args.limit is None else store.messages.head(args.limit)
+        observer.prewarm(msgs)
+        observer = observer.observe
 
     results = run_pipeline(store=store, observer=observer, limit=args.limit)
 

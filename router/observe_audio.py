@@ -19,6 +19,7 @@ treated as more trustworthy than typed text.
 from __future__ import annotations
 
 import logging
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -27,17 +28,22 @@ from router import config
 log = logging.getLogger(__name__)
 
 _MODEL = None
+# The observation stage runs in a thread pool (§6), so guard the lazy load and
+# the decode: WhisperModel construction is expensive and not re-entrant.
+_MODEL_LOCK = threading.Lock()
+_DECODE_LOCK = threading.Lock()
 
 
 def _get_model():
     """Load faster-whisper lazily; a missing package must not break the run."""
     global _MODEL
-    if _MODEL is None:
-        from faster_whisper import WhisperModel
+    with _MODEL_LOCK:
+        if _MODEL is None:
+            from faster_whisper import WhisperModel
 
-        log.info("loading faster-whisper '%s' (cpu/int8)", config.ASR_MODEL_SIZE)
-        _MODEL = WhisperModel(config.ASR_MODEL_SIZE, device="cpu", compute_type="int8")
-    return _MODEL
+            log.info("loading faster-whisper '%s' (cpu/int8)", config.ASR_MODEL_SIZE)
+            _MODEL = WhisperModel(config.ASR_MODEL_SIZE, device="cpu", compute_type="int8")
+        return _MODEL
 
 
 def probe_container(path: Path) -> str:
@@ -76,11 +82,13 @@ def transcribe(voice_note_id: str, path: Path, use_cache: bool = True) -> tuple[
 
     try:
         model = _get_model()
-        segments, info = model.transcribe(
-            str(path),
-            language=config.ASR_LANGUAGE,
-            beam_size=config.ASR_BEAM_SIZE,
-        )
+        with _DECODE_LOCK:
+            segments, info = model.transcribe(
+                str(path),
+                language=config.ASR_LANGUAGE,
+                beam_size=config.ASR_BEAM_SIZE,
+            )
+            segments = list(segments)  # force the generator inside the lock
         parts: list[str] = []
         weighted, total_dur = 0.0, 0.0
         for seg in segments:

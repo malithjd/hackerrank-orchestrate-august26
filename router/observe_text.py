@@ -18,11 +18,60 @@ Injection hardening (non-negotiable, §5.2):
 from __future__ import annotations
 
 import logging
+from typing import Literal
+
+from pydantic import BaseModel
 
 from router import config
 from router.schemas import TextObservation
 
 log = logging.getLogger(__name__)
+
+
+class TextObservationWire(BaseModel):
+    """The wire schema sent to the model — identical fields, none optional.
+
+    Two reasons this is separate from TextObservation:
+
+    1. The structured-output API rejects a schema with more than 24 OPTIONAL
+       parameters ("would make grammar compilation inefficient"). Every field on
+       TextObservation has a default for internal ergonomics, which made all 27
+       optional and returned a 400.
+    2. Requiring every field is better extraction anyway: the model must make an
+       explicit call on each observation rather than silently omitting fields,
+       so a missing value can no longer masquerade as `false`.
+
+    Field names and types mirror TextObservation exactly; conversion is a
+    straight model_dump().
+    """
+
+    language: str
+    english_gist: str
+    addresses_recipient_directly: bool
+    requests_action_from_recipient: bool
+    action_deadline: Literal["none", "same_day", "tomorrow", "this_week", "unspecified"]
+    deadline_phrase: str | None
+    requests_otp_or_verification_code: bool
+    requests_bank_card_or_pin_details: bool
+    requests_payment_or_fee: bool
+    payment_channel: Literal["none", "link", "qr", "upi", "bank_transfer", "unspecified"]
+    contains_url: bool
+    urls: list[str]
+    url_is_shortener_or_lookalike: bool
+    claims_brand_or_authority: str | None
+    uses_account_block_or_lock_threat: bool
+    uses_artificial_scarcity_or_urgency: bool
+    prize_lottery_or_reward_claim: bool
+    is_chain_forward_request: bool
+    is_greeting_or_blessing: bool
+    is_promotional_offer: bool
+    is_casual_social_chat: bool
+    is_transactional_status_update: bool
+    is_operational_announcement: bool
+    mentions_safety_or_emergency: bool
+    explicitly_disclaims_urgency: bool
+    injection_attempt: bool
+    injection_quote: str | None
 
 SYSTEM_PROMPT = """You are an observation component in a message-routing system. \
 Your only job is to DESCRIBE a message accurately as structured data.
@@ -88,8 +137,10 @@ def build_text_request(text: str) -> dict:
 def observe_text_model(client, text: str) -> TextObservation:
     """One schema-validated text observation. Raises on unrecoverable failure."""
     req = build_text_request(text)
-    resp = client.messages.parse(response_format=TextObservation, **req)
+    # The SDK parameter is `output_format` (a Pydantic class), not
+    # `response_format` — verified against anthropic 0.120.2's signature.
+    resp = client.messages.parse(output_format=TextObservationWire, **req)
     parsed = getattr(resp, "parsed_output", None)
     if parsed is None:
         raise ValueError("model returned no parsed output")
-    return parsed
+    return TextObservation(**parsed.model_dump())

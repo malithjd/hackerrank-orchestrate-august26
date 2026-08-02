@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import logging
 import os
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 import pandas as pd
@@ -51,6 +51,12 @@ class Observer:
         self.cache = JsonCache(enabled=use_cache)
         self.use_cache = use_cache
         self.with_media = with_media
+
+        # Also load a root .env here so the eval scripts and any direct
+        # Observer use get the same credentials run.py does.
+        from router.env import load_dotenv
+
+        load_dotenv()
 
         self.client = None
         if os.environ.get("ANTHROPIC_API_KEY"):
@@ -182,6 +188,47 @@ class Observer:
         return obs
 
 
+    # ------------------------------------------------------------------
+    def prewarm(self, messages, workers: int = config.OBSERVE_WORKERS) -> None:
+        """Observe every message in a small thread pool to fill the cache (§6).
+
+        Observation is the only slow, network-bound stage; the decision pass is
+        pure CPU. Running the pool here and letting the sequential pipeline read
+        cached results keeps the pipeline itself simple and deterministic —
+        ordering effects cannot leak into the decisions, because the decisions
+        are made afterwards, in order.
+        """
+        if self.client is None and not self.asr:
+            return
+
+        rows = [m for _, m in messages.iterrows()]
+        if not rows:
+            return
+
+        log.info("prewarming %d observations with %d workers", len(rows), workers)
+        errors = 0
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {pool.submit(self.observe, m): str(m["message_id"]) for m in rows}
+            for i, fut in enumerate(as_completed(futures), 1):
+                mid = futures[fut]
+                try:
+                    fut.result()
+                except Exception as exc:  # pragma: no cover - defensive
+                    errors += 1
+                    log.error("prewarm failed for %s: %s", mid, exc)
+                if i % 25 == 0:
+                    log.info("  observed %d/%d", i, len(rows))
+        log.info(
+            "prewarm complete: %s (%d errors)",
+            ", ".join(f"{k}={v}" for k, v in self.stats.items() if v),
+            errors,
+        )
+
+
 def build_model_observer(store: ContextStore, use_cache: bool = True, with_media: bool = True):
     observer = Observer(store, use_cache=use_cache, with_media=with_media)
     return observer.observe
+
+
+def build_observer_object(store: ContextStore, use_cache: bool = True, with_media: bool = True) -> Observer:
+    return Observer(store, use_cache=use_cache, with_media=with_media)

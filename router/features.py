@@ -358,12 +358,21 @@ _EXPECT_MARKERS = (
 # update is worth an interrupt (delivery_expected_today, upcoming_clinic_appointment).
 # Weak = a standing or past relationship, so the same update is digest material
 # (recent_grocery_delivery, prescription_refill).
+#
+# CORRECTION (issue #14): `recent_` was initially classed weak, on the strength
+# of §2.3c calling the Amazon twins a case where "expectation strength differs".
+# The labelled data overrules that: sample_msg_004 is u_001 /
+# `recent_grocery_delivery` and its gold label is **notify**, with the reason
+# "A verified business is sending an update that matches the user's *recent*
+# order history." A recent order is an active expectation. The weak bucket is
+# therefore only genuinely dormant relationships.
 _STRONG_EXPECT_MARKERS = (
     "delivery_expected",
     "upcoming_",
     "active_",
     "confirmed_",
     "registered_for",
+    "recent_",
 )
 
 # ...and those that mean a dead or explicitly-rejected marketing relationship.

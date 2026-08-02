@@ -65,8 +65,14 @@ def benign_features(**over) -> Features:
 
 def main() -> int:
     store = load_context()
-    results = run_pipeline(store=store)
+    # Assert on the observation path that actually SHIPS, not the pure stub.
+    # The 110 message observations are cached, so this replays them for free.
+    from router.observe import build_model_observer
+
+    results = run_pipeline(store=store, observer=build_model_observer(store))
     by_id = {r.message_id: r for r in results}
+    print(f"(invariants evaluated against observation source: "
+          f"{results[0].observation.source})\n")
 
     # ---------------------------------------------------------------- 1
     ok = True

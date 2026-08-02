@@ -127,28 +127,28 @@ First match wins. Every rule records a stable `rule_id` in the trace.
 | # | rule_id | guard (abridged) | output | fired | example |
 |---|---|---|---|---|---|
 | **0** | `R_INJECT` | any channel reports `injection_attempt` | mute / scam | 5 | `msg_107` |
-| **1** | `R_CRED` | requests OTP **or** card/PIN **or** image depicts a credential request | mute / scam | 11 | `msg_091` |
-| 3 | `R_IMPERSONATE` | `biz_risk == impersonation` | mute / scam | 5 | `msg_052` |
-| 4 | `R_PAYPRESS` | payment demand **and** threat/scarcity **and** a payment rail | mute / scam | 3 | `msg_048` |
+| **1** | `R_CRED` | requests OTP **or** card/PIN **or** image depicts a credential request | mute / scam | 12 | `msg_091` |
+| 3 | `R_IMPERSONATE` | `biz_risk == impersonation` | mute / scam | 4 | `msg_052` |
+| 4 | `R_PAYPRESS` | payment demand **and** threat/scarcity **and** a payment rail | mute / scam | 5 | `msg_048` |
 | 5 | `R_LOTTERY` | prize claim **and** (url or fee) | mute / scam | 0 | — |
-| 6 | `R_FAKESUPPORT` | lock threat **and** claimed brand **and** (fee or url or scarcity) | mute / scam | 0 | — |
+| 6 | `R_FAKESUPPORT` | lock threat **and** claimed brand **and** (fee or url or scarcity) | mute / scam | 1 | `msg_016` |
 | **7** | `R_CHAIN` | chain-forward request, or fwd ≥5 with a blessing | mute / forward\|greeting | 9 | `msg_040` |
 | 8 | `R_OPTOUT` | promotional **and** (opted out or dismissed ≥5 & opened ≤2) | mute / promotion | 6 | `msg_014` |
 | 9 | `R_REPEAT` | ≥2 near-duplicates in this user's history, ≥60% dismissed | mute / content type | 0 | — |
-| 10 | `R_LOWTRUST_PUSH` | untrusted/low-value sender **and** a promotional affordance | mute / spam\|promotion | 4 | `msg_020` |
-| **11** | `R_DIRECT_URGENT` | direct ask of this user **and** same-day/tomorrow **and** trusted/mixed | notify / urgent | 2 | `msg_056` |
-| 12 | `R_ADMIN_OPS` | trusted admin **and** operational **and** same-day | notify / urgent\|event | 14 | `msg_005` |
-| 13 | `R_SAFETY` | safety/emergency **and** trusted/mixed | notify / urgent | 2 | `msg_042` |
-| 14 | `R_WORK` | work context **and** action requested **and** a deadline | notify / urgent | 2 | `msg_106` |
-| 15 | `R_CLOSE_URGENT` | close contact **and** short direct urgent ask | notify / urgent | 3 | `msg_104` |
-| 16 | `R_BIZ_EXPECTED` | legit business **and** status update **and** **strong** expectation | notify / business_update\|event | 2 | `msg_003` |
-| 17 | `R_DIRECT_ASK` | direct ask of this user, no deadline | notify / personal | 2 | `msg_002` |
-| **18** | `R_BIZ_ROUTINE` | legit business, nothing pressing | digest / business_update | 7 | `msg_023` |
-| 19 | `R_PROMO_OPTIN` | promotional into a live relationship | digest / promotion | 5 | `msg_030` |
-| 20 | `R_GROUP_INFO` | operational without same-day urgency | digest / event | 9 | `msg_099` |
+| 10 | `R_LOWTRUST_PUSH` | untrusted/low-value sender **and** a promotional affordance | mute / spam\|promotion | 5 | `msg_018` |
+| **11** | `R_DIRECT_URGENT` | direct ask of this user **and** same-day/tomorrow **and** trusted/mixed | notify / payment\|event\|urgent | 21 | `msg_005` |
+| 12 | `R_ADMIN_OPS` | trusted admin **and** operational **and** same-day | notify / urgent\|event | 1 | `msg_047` |
+| 13 | `R_SAFETY` | safety/emergency **and** trusted/mixed | notify / urgent | 4 | `msg_042` |
+| 14 | `R_WORK` | work context **and** action requested **and** a deadline | notify / urgent | 3 | `msg_002` |
+| 15 | `R_CLOSE_URGENT` | close contact **and** short direct urgent ask | notify / urgent | 0 | — |
+| 16 | `R_BIZ_EXPECTED` | legit business **and** status update **and** **strong** expectation | notify / business_update\|event | 4 | `msg_003` |
+| 17 | `R_DIRECT_ASK` | direct ask of this user, no deadline | notify / personal | 1 | `msg_088` |
+| **18** | `R_BIZ_ROUTINE` | legit business, nothing pressing | digest / business_update | 8 | `msg_023` |
+| 19 | `R_PROMO_OPTIN` | promotional into a live relationship | digest / promotion | 6 | `msg_030` |
+| 20 | `R_GROUP_INFO` | operational without same-day urgency | digest / event | 6 | `msg_099` |
 | 21 | `R_GREETING` | greeting, low forward count | digest / greeting | 1 | `msg_033` |
-| 22 | `R_CASUAL` | casual social chat | digest / personal | 7 | `msg_009` |
-| 23 | `R_UNKNOWN_BENIGN` | unfamiliar sender, no risk affordances | digest / unknown | 11 | `msg_090` |
+| 22 | `R_CASUAL` | casual social chat | digest / personal | 7 | `msg_090` |
+| 23 | `R_UNKNOWN_BENIGN` | unfamiliar sender, no risk affordances | digest / unknown | 0 | — |
 | 24 | `R_DEFAULT` | nothing matched | digest / unknown | **0** | — |
 
 **Tier 3 is gated.** Before any notify rule is evaluated:
@@ -244,32 +244,34 @@ Two worked examples:
 
 ## 4. Results
 
-Verbatim headline numbers from [`evals/report.md`](evals/report.md).
+All numbers below were measured on the **model observation path** — the same
+path that produces the shipped `output.csv` (110/110 text, 15/15 image, 8/8
+voice observations).
 
 ### Labelled scoring — 30 exemplar rows
 
 | metric | value |
 |---|---|
-| **action accuracy** | **0.800** |
-| **message_type accuracy** | **0.667** |
-| Brier score (confidence as P(correct)) | 0.1606 |
-| ECE (5 bins) | 0.0653 |
-| evidence overlap with gold citations | 0.464 |
+| **action accuracy** | **0.900** |
+| **message_type accuracy** | **0.867** |
+| Brier score (confidence as P(correct)) | 0.0891 |
+| ECE (5 bins) | 0.0767 |
+| evidence overlap with gold citations | 0.500 |
 | `none`-agreement | 0.50 |
 | reasons drawn verbatim from the bank | **100%** |
-| reason agreement where action is correct | 0.542 |
+| reason agreement where action is correct | 0.741 |
 
 Action confusion (rows = truth):
 
 |  | notify | digest | mute |
 |---|---|---|---|
-| **notify** | 6 | 3 | 0 |
-| **digest** | 0 | 10 | 1 |
-| **mute** | 0 | 2 | 8 |
+| **notify** | 7 | 2 | 0 |
+| **digest** | 0 | 11 | 0 |
+| **mute** | 0 | 1 | 9 |
 
 No notify is ever a false alarm on a mute row, and no mute row escapes to
-notify — the errors are concentrated in the notify/digest boundary, which is the
-least costly place for them.
+notify. All three residual errors are over-suppression at the notify/digest and
+mute/digest boundaries — the least costly direction to be wrong in.
 
 ### Confidence calibration
 
@@ -279,20 +281,24 @@ least costly place for them.
 | digest | 0.816 | [0.78, 0.84] | 0.816 | [0.78, 0.84] |
 | mute | 0.848 | [0.81, 0.86] | 0.836 | [0.81, 0.87] |
 
-### Measured lift from the ASR channel
+### Measured lift at each stage
 
-The 8 voice notes carry zero typed text, so before transcription they were
-unroutable:
+Each column is a real measurement on the 30 labelled rows, not an estimate:
 
-| metric | text-only stub | + local ASR |
-|---|---|---|
-| action accuracy | 0.767 | **0.800** |
-| message_type accuracy | 0.600 | **0.667** |
-| Brier | 0.1801 | **0.1606** |
-| ECE | 0.0843 | **0.0653** |
-| evidence overlap | 0.429 | **0.464** |
-| `R_DEFAULT` rows | 11 | **0** |
-| invariants | 20/21 | **21/21** |
+| metric | regex stub | + local ASR | + LLM/VLM (shipped) |
+|---|---|---|---|
+| action accuracy | 0.767 | 0.800 | **0.900** |
+| message_type accuracy | 0.600 | 0.667 | **0.867** |
+| Brier | 0.1801 | 0.1606 | **0.0891** |
+| ECE | 0.0843 | 0.0653 | 0.0767 |
+| evidence overlap | 0.429 | 0.464 | **0.500** |
+| reason agreement | 0.522 | 0.542 | **0.741** |
+| `R_DEFAULT` rows (of 110) | 11 | 0 | 1 |
+| invariants | 20/21 | 21/21 | **21/21** |
+
+The ASR step closed the 8 voice rows, which carry zero typed text. The model
+step mainly bought multilingual reading — the nine Hinglish rows the regexes
+mangled — and far better type/reason selection.
 
 ### Invariants — 21/21 pass
 
@@ -319,11 +325,15 @@ matching) and 40 rule-engine tests on synthetic feature dicts.
    (the expectation-strength split and broadening the stub's observation
    vocabulary); no individual row was ever hand-corrected. Expect the hidden-set
    score to be lower.
-2. **The text and image channels are currently running on regexes, not the
-   model.** `ANTHROPIC_API_KEY` was not configured in this environment, so the
-   LLM/VLM observers are written, wired, and cached but **have never executed**.
-   All reported numbers are from the regex-stub text path plus real local ASR.
-   The 15 image rows contribute no OCR at all today.
+2. **Image formats in this dataset are mislabelled, and that silently broke the
+   image channel once.** 9 of 20 files in `dataset/media/images` are named
+   `.jpg` but are actually PNG (7) or WebP (2). Deriving the media type from the
+   suffix made the API reject those requests, and the image channel degraded to
+   empty observations without failing the run. `observe_image.py` now sniffs
+   magic bytes. The same "extensions lie" trap applies to the audio containers
+   (5 of 13 are WAV, not the "mp3 + one m4a" the brief describes). Worth
+   assuming any hidden-set media is mislabelled too.
+
 3. **ASR quality on Hinglish is unverified.** faster-whisper `small`
    auto-detected English for all 8 clips and produced clean transcripts, but the
    Hinglish voice rows may be silently anglicised. Segment logprobs range
@@ -368,12 +378,17 @@ python3 -m venv .venv
 .venv/bin/python -m pytest tests/ -q        # 85 unit tests
 ```
 
-To enable the LLM/VLM observation channels:
+The LLM/VLM channels activate automatically when a key is available. Put it in
+a root `.env` (gitignored, never committed) or export it:
 
 ```bash
-export ANTHROPIC_API_KEY=...    # read from the environment only, never committed
+echo 'ANTHROPIC_API_KEY=...' > .env    # loaded by router/env.py
+# or:  export ANTHROPIC_API_KEY=...
 .venv/bin/python run.py
 ```
+
+Values already in the real environment always win over the file, so an exported
+key is never silently overridden by a stale `.env`.
 
 A cold run costs ≤110 text calls + 15 image calls (a few dollars at Opus 5
 pricing with `effort: "medium"`). Every call is cached under

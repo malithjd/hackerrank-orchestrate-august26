@@ -136,12 +136,40 @@ def test_verified_legit_business_cannot_rescue_a_credential_request():
     assert d.action == "mute"
 
 
-def test_cold_sender_gets_first_contact_reason():
-    d = decide(obs(requests_otp_or_verification_code=True),
-               feats(relationship_missing=True), Evidence())
-    assert d.reason_key == "first_contact_scam"
-    warm = decide(obs(requests_otp_or_verification_code=True), feats(), Evidence())
-    assert warm.reason_key == "otp_suspicious_flow"
+def test_reason_selection_within_r_cred():
+    """R_CRED picks among three bank sentences on observable content alone.
+
+    All three still mute as scam via R_CRED — only the wording differs.
+    """
+    # A stranger DMing this user directly -> first-contact framing.
+    stranger = decide(
+        obs(requests_otp_or_verification_code=True),
+        feats(conversation_type="personal", sender_trust="untrusted"),
+        Evidence(),
+    )
+    assert stranger.reason_key == "first_contact_scam"
+
+    # Password/PIN demanded under a lock threat -> fake-support framing.
+    fake_support = decide(
+        obs(requests_bank_card_or_pin_details=True, uses_account_block_or_lock_threat=True),
+        feats(conversation_type="group"),
+        Evidence(),
+    )
+    assert fake_support.reason_key == "fake_support_pressure"
+
+    # An OTP lure with a block threat but no credential demand stays the
+    # plain suspicious-verification flow.
+    plain = decide(
+        obs(requests_otp_or_verification_code=True, uses_account_block_or_lock_threat=True),
+        feats(conversation_type="group"),
+        Evidence(),
+    )
+    assert plain.reason_key == "otp_suspicious_flow"
+
+    # All three are the same rule, action, type and confidence.
+    for d in (stranger, fake_support, plain):
+        assert (d.rule_id, d.action, d.message_type) == ("R_CRED", "mute", "scam")
+    assert stranger.confidence == fake_support.confidence == plain.confidence
 
 
 def test_impersonation_mutes():
