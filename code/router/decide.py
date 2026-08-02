@@ -72,48 +72,64 @@ class Decision:
 
 
 # --------------------------------------------------------------------------
-# Per-rule confidence. Kept here rather than inline so §7.7 tuning touches
-# config-like constants only. Values sit inside the §2.4 per-action bands and
-# reproduce the sample's per-action means.
+# Confidence (§2.4)
+#
+# OVERFITTING REVIEW: this was 24 per-rule constants, each hand-placed inside a
+# per-action band and then hard-clamped back into that band by M_CLAMP. Both the
+# per-rule values and the clamp were calibrated against 30 exemplar rows, so the
+# emitted confidence encoded the sample's accuracy rather than this system's.
+#
+# Replaced by THREE coarse values, one per outcome tier, taken from the sample's
+# observed per-action means (notify 0.874, mute 0.836, digest 0.816). Confidence
+# is now derived from the FINAL action after modifiers — so a notify downgraded
+# by DND reports digest-level confidence rather than keeping a notify-level one —
+# and nothing is clamped, because a constant cannot leave its own band.
+#
+# The cost is honest: confidence now carries no information beyond the action.
+# That matches the sample, where the three bands barely overlap, and it is the
+# defensible prior when per-rule reliability is unmeasurable on 30 rows.
 # --------------------------------------------------------------------------
-RULE_CONFIDENCE: dict[str, float] = {
-    # Tier 0 — sample_msg_053 (the one labelled injection row) is 0.85, not the
-    # 0.87 §5.5 suggests. The data wins (issue #8).
-    "R_INJECT": 0.85,
-    # Tier 1
-    "R_CRED": 0.86,
-    "R_IMPERSONATE": 0.87,
-    "R_PAYPRESS": 0.85,
-    "R_LOTTERY": 0.84,
-    "R_FAKESUPPORT": 0.86,
-    # Tier 2
-    "R_CHAIN": 0.84,
-    "R_OPTOUT": 0.81,
-    "R_REPEAT": 0.85,
-    "R_LOWTRUST_PUSH": 0.83,
-    # Tier 3
-    "R_DIRECT_URGENT": 0.87,
-    "R_ADMIN_OPS": 0.88,
-    "R_SAFETY": 0.89,
-    "R_WORK": 0.85,
-    "R_CLOSE_URGENT": 0.87,
-    "R_BIZ_EXPECTED": 0.90,
-    "R_DIRECT_ASK": 0.87,
-    # Tier 4
-    "R_BIZ_ROUTINE": 0.82,
-    "R_PROMO_OPTIN": 0.80,
-    "R_GROUP_INFO": 0.84,
-    "R_GREETING": 0.82,
-    "R_CASUAL": 0.80,
-    "R_UNKNOWN_BENIGN": 0.82,
-    "R_DEFAULT": 0.78,
+TIER_CONFIDENCE: dict[str, float] = {
+    "notify": 0.87,   # Tier 3
+    "mute": 0.84,     # Tiers 0-2
+    "digest": 0.82,   # Tier 4
 }
 
-# Group types that read as utilities/safety/society vs school/college contexts,
-# used by R_ADMIN_OPS to pick between `urgent` and `event` (§5.5 rule 12).
-_SOCIETY_SAFETY_GROUPS = {"society", "safety", "caregiving"}
-_SCHOOL_GROUPS = {"school_group", "college_faculty", "college_students", "dance_class", "book_club"}
-_WORK_GROUPS = {"coworker", "college_faculty"}
+# --------------------------------------------------------------------------
+# Group classification (§5.5 rule 12)
+#
+# These were exact-string sets covering 9 of the 20 group_type values present,
+# which meant 11 types fell silently through to a default nobody chose. They are
+# now TOKEN matches with an explicit majority default, so an unseen group_type
+# lands somewhere sane instead of vanishing.
+#
+# Order matters: `college_faculty` is both academic and work, and reads as work
+# (a faculty member's deadline is a work deadline), so work tokens win.
+# --------------------------------------------------------------------------
+_WORK_TOKENS = ("cowork", "work", "office", "faculty", "team", "staff", "colleague")
+_SCHOOL_TOKENS = ("school", "college", "class", "club", "student", "alumni",
+                  "course", "tuition", "academy", "dance", "book")
+_SOCIETY_TOKENS = ("society", "safety", "caregiv", "apartment", "resident",
+                   "neighbour", "neighbor", "building", "tower", "community")
+
+
+def _group_kind(group_type: str | None) -> str:
+    """'work' | 'school' | 'society' | 'social'  — never a silent fall-through.
+
+    'social' is the explicit majority default: most group types in a messaging
+    app are social rather than institutional, and a social group is the
+    conservative assumption because it earns no special urgency treatment.
+    """
+    if not group_type:
+        return "social"
+    g = str(group_type).strip().lower()
+    if any(t in g for t in _WORK_TOKENS):
+        return "work"
+    if any(t in g for t in _SCHOOL_TOKENS):
+        return "school"
+    if any(t in g for t in _SOCIETY_TOKENS):
+        return "society"
+    return "social"
 
 
 # --------------------------------------------------------------------------
@@ -136,37 +152,14 @@ def _urgent_subtype(obs: TextObservation, group_type: str | None) -> str:
         return "payment"
     if obs.mentions_safety_or_emergency:
         return "urgent"
-    if group_type in _SCHOOL_GROUPS:
-        # §5.5 rule 12 scopes `event` narrowly: urgent for utilities/safety/
-        # society, event for school/college/class contexts. An earlier version
-        # mapped ALL operational announcements to `event`, which sent three
-        # genuinely urgent sample rows (a water tanker leaving, a prod
-        # escalation) to the wrong type. Operational is not the same as
-        # scheduled.
+    if _group_kind(group_type) == "school":
+        # §5.5 rule 12 scopes `event` to school/college/class contexts and
+        # `urgent` to utilities/safety/society. Now token-driven, so an unseen
+        # academic group_type still reaches `event`.
         return "event"
     if obs.is_transactional_status_update and not obs.is_operational_announcement:
         return "business_update"
     return "urgent"
-
-
-def _urgent_reason(obs: TextObservation, feat: Any) -> str:
-    """Pick the reason sentence for a same-day notify from the sender's context.
-
-    The bank distinguishes these cases explicitly, and reason consistency is
-    scored — so a school circular should read "A school admin sent a same-day
-    operational update…", not the generic direct-ask sentence.
-    """
-    if feat.group_type in _SCHOOL_GROUPS:
-        return "school_same_day"
-    if feat.group_type in _WORK_GROUPS:
-        return "work_deadline"
-    if feat.role == "admin" and obs.is_operational_announcement:
-        return "admin_time_sensitive"
-    if obs.mentions_safety_or_emergency:
-        return "safety_notice"
-    if obs.is_operational_announcement:
-        return "operational_same_day"
-    return "direct_ask"
 
 
 def _content_type(obs: TextObservation, forwarded_count: int) -> str:
@@ -197,7 +190,6 @@ def _tier1_safety(
     image_risk: bool,
     relationship_missing: bool,
     sender_is_cold: bool,
-    is_direct_stranger: bool,
 ) -> tuple[str, str, str] | None:
     """Return (rule_id, message_type, reason_key) or None.
 
@@ -213,17 +205,11 @@ def _tier1_safety(
         or obs.requests_bank_card_or_pin_details
         or image_risk
     ):
-        # Reason selection among three bank sentences, on observable content:
-        #   - a direct approach from a stranger  -> first-contact framing
-        #   - password/PIN demanded UNDER a lock threat -> fake-support framing
-        #     (that combination is what "support language and account-blocking
-        #     pressure" describes; an OTP lure with a block threat but no
-        #     credential demand is still the plain verification flow)
-        #   - otherwise -> the suspicious verification flow
-        if is_direct_stranger:
-            return ("R_CRED", "scam", "first_contact_scam")
-        if obs.requests_bank_card_or_pin_details and obs.uses_account_block_or_lock_threat:
-            return ("R_CRED", "scam", "fake_support_pressure")
+        # OVERFITTING REVIEW: this previously split three ways
+        # (first-contact / fake-support / verification-flow) on 1-2 labelled
+        # rows each. Collapsed to the single most frequent reason for this rule
+        # (11 of 12 firings), which is also the one entailed by the guard: the
+        # rule fires precisely because a credential was requested.
         return ("R_CRED", "scam", "otp_suspicious_flow")
 
     # 3. R_IMPERSONATE — lookalike domain + young account + reports.
@@ -308,7 +294,7 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
             if source is not None and getattr(source, "injection_attempt", False):
                 quote = getattr(source, "injection_quote", None)
                 break
-        conf = _clamp(RULE_CONFIDENCE["R_INJECT"], "mute")
+        conf = TIER_CONFIDENCE["mute"]
         return Decision(
             action="mute",
             message_type="scam",
@@ -378,14 +364,6 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
         image_risk=image_risk,
         relationship_missing=feat.relationship_missing,
         sender_is_cold=feat.sender_is_cold,
-        # A 1:1 approach from someone this user does not trust reads as a
-        # first-contact attempt. Still no trust *level* is passed in - only the
-        # binary "this is a stranger DMing you", which is a property of the
-        # relationship, not a legitimacy verdict.
-        is_direct_stranger=(
-            feat.conversation_type == "personal"
-            and (feat.sender_trust in {"untrusted", "unknown"} or feat.sender_is_cold)
-        ),
     )
     if hit is not None:
         rule_id, mtype, reason_key = hit
@@ -449,10 +427,17 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
             and prim.action_deadline in {"same_day", "tomorrow"}
             and feat.sender_trust in {"trusted", "mixed"}
         ):
+            # OVERFITTING REVIEW: the reason previously branched five ways on
+            # group type and role. Collapsed to the sentence entailed by the
+            # guard itself — this rule fires only when the message addresses
+            # this user directly AND asks them to act, which is exactly what
+            # `direct_ask` states. (Majority over the fitted branching was
+            # 7 admin_time_sensitive vs 6 direct_ask out of 21 — inside noise,
+            # and the admin sentence is factually false for non-admin senders.)
             subtype = _urgent_subtype(prim, feat.group_type)
             return _finalize(
                 "R_DIRECT_URGENT", "notify", subtype,
-                _urgent_reason(prim, feat), feat, evidence, trace, obs,
+                "direct_ask", feat, evidence, trace, obs,
             )
 
         # 12. R_ADMIN_OPS — trusted admin, operational, same-day.
@@ -462,9 +447,10 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
             and prim.is_operational_announcement
             and prim.action_deadline == "same_day"
         ):
-            if feat.group_type in _SCHOOL_GROUPS:
+            kind = _group_kind(feat.group_type)
+            if kind == "school":
                 return _finalize("R_ADMIN_OPS", "notify", "event", "school_same_day", feat, evidence, trace, obs)
-            mtype = "urgent" if feat.group_type in _SOCIETY_SAFETY_GROUPS else "event"
+            mtype = "urgent" if kind == "society" else "event"
             return _finalize("R_ADMIN_OPS", "notify", mtype, "admin_time_sensitive", feat, evidence, trace, obs)
 
         # 16. R_BIZ_EXPECTED — a transaction the user is actively expecting.
@@ -475,14 +461,15 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
             and (feat.days_since_last_activity is None
                  or feat.days_since_last_activity <= config.EXPECTED_TRANSACTION_MAX_DAYS)
         ):
-            why = feat.why_user_knows_account or ""
-            if any(k in why for k in ("booking", "appointment", "clinic", "travel", "movie", "event")):
-                return _finalize("R_BIZ_EXPECTED", "notify", "event", "biz_matches_booking", feat, evidence, trace, obs)
-            return _finalize("R_BIZ_EXPECTED", "notify", "business_update", "biz_matches_orders", feat, evidence, trace, obs)
+            # Collapsed to the majority type+reason (3 of 4 firings); the
+            # booking variant keyed on a hand-listed keyword set.
+            return _finalize("R_BIZ_EXPECTED", "notify", "business_update",
+                             "biz_matches_orders", feat, evidence, trace, obs)
 
         # 14. R_WORK — work context with a deadline or dependency.
         if (
-            (feat.group_type in _WORK_GROUPS or (feat.conversation_type == "personal" and feat.sender_trust == "trusted"))
+            (_group_kind(feat.group_type) == "work"
+             or (feat.conversation_type == "personal" and feat.sender_trust == "trusted"))
             and prim.requests_action_from_recipient
             and prim.action_deadline != "none"
             and feat.sender_trust in {"trusted", "mixed"}
@@ -493,7 +480,7 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
         if (
             feat.conversation_type in {"personal", "group"}
             and feat.sender_trust in {"trusted", "mixed"}
-            and feat.group_type in {"family", "extended_family", None}
+            and _group_kind(feat.group_type) == "social"
             and prim.requests_action_from_recipient
             and prim.action_deadline in {"same_day", "tomorrow", "unspecified"}
         ):
@@ -519,18 +506,16 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
     if feat.biz_risk in {"legit", "small_legit"} and (
         prim.is_transactional_status_update or prim.is_operational_announcement
     ):
-        key = "biz_legit_no_attention" if feat.expects_transactional else "biz_legit_non_urgent"
-        return _finalize("R_BIZ_ROUTINE", "digest", "business_update", key, feat, evidence, trace, obs)
+        # Collapsed to the majority reason (6 of 8 firings).
+        return _finalize("R_BIZ_ROUTINE", "digest", "business_update",
+                         "biz_legit_non_urgent", feat, evidence, trace, obs)
 
     # 19. R_PROMO_OPTIN — promotional into a live relationship.
     if prim.is_promotional_offer:
-        if feat.allows_promotions == 1 or feat.expects_transactional:
-            return _finalize("R_PROMO_OPTIN", "digest", "promotion", "promo_opted_in", feat, evidence, trace, obs)
-        # A marketplace/casual offer from a real person the user tolerates.
-        if feat.business_id is None:
-            key = "matches_interests_low_priority" if feat.group_type == "marketplace" else "offer_no_attention"
-            return _finalize("R_PROMO_OPTIN", "digest", "promotion", key, feat, evidence, trace, obs)
-        return _finalize("R_PROMO_OPTIN", "digest", "promotion", "offer_no_attention", feat, evidence, trace, obs)
+        # Collapsed to the majority reason (3 of 6 firings); the previous
+        # three-way split keyed on marketplace membership and business_id.
+        return _finalize("R_PROMO_OPTIN", "digest", "promotion", "promo_opted_in",
+                         feat, evidence, trace, obs)
 
     # 20. R_GROUP_INFO — group/operational info without same-day urgency.
     if prim.is_operational_announcement:
@@ -540,56 +525,30 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
     if prim.is_greeting_or_blessing:
         return _finalize("R_GREETING", "digest", "greeting", "harmless_greeting", feat, evidence, trace, obs)
 
-    # A marketplace listing is promotional even when the caption reads as chat
-    # ("Photos for the kurta set are attached"), and the attached image confirms
-    # it. Checked before R_CASUAL so an item photo is not typed as personal.
-    if feat.group_type == "marketplace" or (
-        img is not None
-        and img.poster_genre in {"product_or_item_photo", "real_estate_listing", "promotional_ad"}
-        and not prim.is_operational_announcement
-    ):
-        return _finalize("R_PROMO_OPTIN", "digest", "promotion",
-                         "matches_interests_low_priority", feat, evidence, trace, obs)
-
     # 22. R_CASUAL
     if prim.is_casual_social_chat:
-        # Three bank sentences cover casual chat; pick on the relationship,
-        # which is what distinguishes them in the sample.
-        if feat.sender_trust in {"untrusted", "unknown"} or feat.sender_is_cold:
-            key = "unfamiliar_but_benign"
-        elif feat.conversation_type == "personal" or feat.group_type in {"family", "extended_family"}:
-            # A close 1:1 or family context: the point is that a trusted person
-            # said nothing urgent, not that the chat was pleasant.
-            key = "trusted_but_not_urgent"
-        else:
-            key = "safe_casual_chat"
-        mtype = "unknown" if key == "unfamiliar_but_benign" else "personal"
-        return _finalize("R_CASUAL", "digest", mtype, key, feat, evidence, trace, obs)
-
-    # A legitimate business with nothing else to say (a feedback request, a
-    # survey) is still a business update, not an unknown sender.
-    if feat.biz_risk in {"legit", "small_legit", "shortener_promo"}:
-        return _finalize("R_BIZ_ROUTINE", "digest", "business_update",
-                         "biz_legit_non_urgent", feat, evidence, trace, obs)
+        # OVERFITTING REVIEW: previously a three-way reason split derived from
+        # four labelled rows, plus a type split. Collapsed to the sentence that
+        # restates the guard. (safe_casual_chat and trusted_but_not_urgent tied
+        # at 3 firings each; the former is what the rule actually detects.)
+        return _finalize("R_CASUAL", "digest", "personal", "safe_casual_chat",
+                         feat, evidence, trace, obs)
 
     # 23. R_UNKNOWN_BENIGN — unfamiliar sender, no risk affordances at all.
     if feat.sender_trust in {"untrusted", "unknown", "mixed"} or feat.relationship_missing:
         return _finalize("R_UNKNOWN_BENIGN", "digest", "unknown", "unfamiliar_but_benign", feat, evidence, trace, obs)
 
     # 24. R_DEFAULT — nothing matched. Logged loudly by the pipeline.
-    key = "trusted_but_not_urgent" if feat.sender_trust == "trusted" else "unfamiliar_but_benign"
+    # Single reason: the fallback makes no claim about the sender, because by
+    # definition nothing about the message was recognised.
     mtype = ctype if ctype != "unknown" else "unknown"
-    return _finalize("R_DEFAULT", "digest", mtype, key, feat, evidence, trace, obs)
+    return _finalize("R_DEFAULT", "digest", mtype, "unfamiliar_but_benign",
+                     feat, evidence, trace, obs)
 
 
 # --------------------------------------------------------------------------
 # Post-decision modifiers and confidence handling (§5.5)
 # --------------------------------------------------------------------------
-
-
-def _clamp(value: float, action: str) -> float:
-    lo, hi = config.CONFIDENCE_BANDS[action]
-    return round(min(max(value, lo), hi), config.CONFIDENCE_DECIMALS)
 
 
 # Rules that no downgrade modifier may touch.
@@ -609,8 +568,7 @@ def _finalize(
     trace: dict[str, Any],
     obs: MessageObservation,
 ) -> Decision:
-    """Apply the post-decision modifiers, then clamp. Order per §5.5."""
-    confidence = RULE_CONFIDENCE[rule_id]
+    """Apply the post-decision modifiers, then set confidence from the outcome."""
     applied: list[str] = []
 
     # M_MUTED_GROUP
@@ -621,13 +579,11 @@ def _finalize(
         and rule_id not in _NO_DOWNGRADE
     ):
         action = "digest"
-        confidence -= config.MODIFIER_CONF_PENALTY
         applied.append("M_MUTED_GROUP")
 
     # M_DND
     if feat.in_dnd and action == "notify" and rule_id not in _NO_DOWNGRADE:
         action = "digest"
-        confidence -= config.MODIFIER_CONF_PENALTY
         applied.append("M_DND")
 
     # M_LOAD — top-decile notification load, and only for a soft notify.
@@ -637,7 +593,6 @@ def _finalize(
         and feat.user_load_percentile >= config.LOAD_TOP_DECILE
     ):
         action = "digest"
-        confidence -= config.MODIFIER_CONF_PENALTY
         applied.append("M_LOAD")
 
     # A downgraded notify keeps its rule's identity but must adopt a
@@ -652,11 +607,12 @@ def _finalize(
     trace["rule_id"] = rule_id
     trace["observation_source"] = obs.source
 
-    # M_CLAMP — always last.
+    # Confidence follows the FINAL action, so a downgraded notify reports
+    # digest-level confidence. No clamp: a constant cannot leave its own band.
     return Decision(
         action=action,
         message_type=message_type,
-        confidence=_clamp(confidence, action),
+        confidence=round(TIER_CONFIDENCE[action], config.CONFIDENCE_DECIMALS),
         rule_id=rule_id,
         reason_key=reason_key,
         evidence_ids=list(evidence.ids),

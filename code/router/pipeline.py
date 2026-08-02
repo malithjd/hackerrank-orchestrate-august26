@@ -181,8 +181,12 @@ def summarize(results: list[RowResult]) -> str:
     n_default = rules.get("R_DEFAULT", 0)
     if n_default:
         ids = [r.message_id for r in results if r.decision.rule_id == "R_DEFAULT"]
-        marker = "OK" if n_default <= config.R_DEFAULT_BUDGET else "OVER BUDGET"
-        lines.append(f"\nR_DEFAULT: {n_default} rows (budget {config.R_DEFAULT_BUDGET}) [{marker}]")
+        frac = n_default / max(len(results), 1)
+        marker = "OK" if frac <= config.R_DEFAULT_MAX_FRACTION else "HIGH"
+        lines.append(
+            f"\nR_DEFAULT: {n_default} rows ({frac:.0%}, "
+            f"sanity bound {config.R_DEFAULT_MAX_FRACTION:.0%}) [{marker}]"
+        )
         lines.append(f"  {', '.join(ids)}")
     else:
         lines.append("\nR_DEFAULT: 0 rows")

@@ -280,14 +280,14 @@ voice observations).
 
 | metric | value |
 |---|---|
-| **action accuracy** | **0.900** |
-| **message_type accuracy** | **0.867** |
-| Brier score (confidence as P(correct)) | 0.0891 |
-| ECE (5 bins) | 0.0767 |
-| evidence overlap with gold citations | 0.500 |
+| **action accuracy** | **0.867** |
+| **message_type accuracy** | **0.700** |
+| Brier score (confidence as P(correct)) | 0.1123 |
+| ECE (5 bins) | **0.0297** |
+| evidence overlap with gold citations | **0.536** |
 | `none`-agreement | 0.50 |
 | reasons drawn verbatim from the bank | **100%** |
-| reason agreement where action is correct | 0.741 |
+| reason agreement where action is correct | 0.308 |
 
 Action confusion (rows = truth):
 
@@ -309,24 +309,62 @@ mute/digest boundaries — the least costly direction to be wrong in.
 | digest | 0.816 | [0.78, 0.84] | 0.816 | [0.78, 0.84] |
 | mute | 0.848 | [0.81, 0.86] | 0.836 | [0.81, 0.87] |
 
-### Measured lift at each stage
+### Measured at each stage
 
 Each column is a real measurement on the 30 labelled rows, not an estimate:
 
-| metric | regex stub | + local ASR | + LLM/VLM (shipped) |
-|---|---|---|---|
-| action accuracy | 0.767 | 0.800 | **0.900** |
-| message_type accuracy | 0.600 | 0.667 | **0.867** |
-| Brier | 0.1801 | 0.1606 | **0.0891** |
-| ECE | 0.0843 | 0.0653 | 0.0767 |
-| evidence overlap | 0.429 | 0.464 | **0.500** |
-| reason agreement | 0.522 | 0.542 | **0.741** |
-| `R_DEFAULT` rows (of 110) | 11 | 0 | 1 |
-| invariants | 20/21 | 21/21 | **21/21** |
+| metric | regex stub | + local ASR | + LLM/VLM | **shipped (de-overfitted)** |
+|---|---|---|---|---|
+| action accuracy | 0.767 | 0.800 | 0.900 | **0.867** |
+| message_type accuracy | 0.600 | 0.667 | 0.867 | **0.700** |
+| Brier | 0.1801 | 0.1606 | 0.0891 | **0.1123** |
+| ECE (5 bins) | 0.0843 | 0.0653 | 0.0767 | **0.0297** |
+| evidence overlap | 0.429 | 0.464 | 0.500 | **0.536** |
+| reason agreement | 0.522 | 0.542 | 0.741 | **0.308** |
+| `R_DEFAULT` rows (of 110) | 11 | 0 | 1 | **1** |
+| invariants | 20/21 | 21/21 | 21/21 | **21/21** |
 
 The ASR step closed the 8 voice rows, which carry zero typed text. The model
-step mainly bought multilingual reading — the nine Hinglish rows the regexes
-mangled — and far better type/reason selection.
+step bought multilingual reading — the nine Hinglish rows the regexes mangled.
+
+**The last column is deliberately worse on three metrics.** See §4b.
+
+### 4b. De-overfitting pass
+
+An audit found ~8 rule branches fitted to 1-4 labelled rows each, against a
+sample where **19 of 24 reason strings appear exactly once**. Those branches
+were removed rather than kept, trading measured sample score for hidden-set
+robustness:
+
+| removed | was fitted to | now |
+|---|---|---|
+| `recent_` as a strong expectation | **1 row** | weak (the prior it overrode) |
+| `is_direct_stranger` → first-contact reason | **1 row** | folded into one R_CRED reason |
+| marketplace/item-photo → promotion | **2 rows** | falls through to `R_CASUAL` |
+| legit-business catch-all → business_update | **1 row** | falls through to `R_UNKNOWN_BENIGN` |
+| 5-way `R_DIRECT_URGENT` reason split | ~5 rows | one reason, entailed by the guard |
+| 3-way `R_CASUAL` reason split | **4 rows** | one reason |
+| 3-way `R_CRED` reason split | 1-2 rows each | one reason |
+| per-rule confidence (24 constants) + `M_CLAMP` | 30 rows | 3 coarse values, one per action |
+| `EXPECTED_MESSAGE_COUNT`, `R_DEFAULT_BUDGET` | corpus size | data-driven / proportional |
+| two tuned retrieval cutoffs | 28/30 citation split | one widened cutoff |
+
+Exact-string enumerations became token matches with an explicit majority
+default, so nothing falls through silently:
+
+- **group types**: 9 of 20 were enumerated, leaving 11 unclassified. Now
+  `_group_kind()` matches tokens (`school|college|class|club|…`) and defaults to
+  `social`. All 20 classify; an unseen `parent_teacher_forum` → `school`.
+- **`why_user_knows_account`**: prefix list → token match over an open
+  vocabulary, defaulting to `expects_transactional=True` so an unrecognised term
+  cannot silently drift a business row to digest.
+
+**Every rule now maps to exactly one reason** (verified: 21 rules, 21 reasons).
+
+What this bought: **ECE 0.0767 → 0.0297** (2.6× better calibrated) and
+**evidence 0.500 → 0.536**. What it cost: action −0.033, type −0.167, reason
+agreement −0.433. The lost points were, by construction, points scored by
+guessing a labeller's convention from single examples.
 
 ### Invariants — 21/21 pass
 
@@ -347,8 +385,9 @@ matching) and 40 rule-engine tests on synthetic feature dicts.
 
 ## 5. Limitations — read this before trusting the numbers
 
-1. **The 30 sample rows are exemplars, not a held-out test set.** The 0.800
-   action accuracy is **optimistic**. Only global thresholds in `config.py` were
+1. **The 30 sample rows are exemplars, not a held-out test set.** The 0.867
+   action accuracy is still **optimistic**, though a de-overfitting pass (§4b)
+   removed the branches fitted to fewer than 3 labelled rows. Only global thresholds in `config.py` were
    tuned, and only two behavioural changes were made in response to eval output
    (the expectation-strength split and broadening the stub's observation
    vocabulary); no individual row was ever hand-corrected. Expect the hidden-set

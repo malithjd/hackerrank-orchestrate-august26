@@ -141,7 +141,7 @@ class EvidenceRetriever:
         top2_score, top2_id = top[1] if len(top) > 1 else (0.0, None)
 
         # --- selection policy (§5.4) ---
-        if top1_score < config.EVIDENCE_TOP1_THRESHOLD:
+        if top1_score < config.EVIDENCE_MIN_SCORE:
             return Evidence(ids=[], scores=[s for s, _ in top])
 
         ids = [top1_id]
@@ -149,7 +149,7 @@ class EvidenceRetriever:
         if (
             decision_hint == "pattern_mute"
             and top2_id is not None
-            and top2_score >= config.EVIDENCE_TOP2_THRESHOLD
+            and top2_score >= config.EVIDENCE_MIN_SCORE
         ):
             ids.append(top2_id)
 

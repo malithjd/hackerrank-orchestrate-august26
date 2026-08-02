@@ -157,12 +157,7 @@ def load_context(strict: bool = True) -> ContextStore:
 
     # ---- §5.1 assertion: messages.message_id unique, 110 rows ----
     assert messages["message_id"].is_unique, "messages.csv has duplicate message_id"
-    if len(messages) != config.EXPECTED_MESSAGE_COUNT:
-        log.warning(
-            "messages.csv has %d rows, expected %d",
-            len(messages),
-            config.EXPECTED_MESSAGE_COUNT,
-        )
+    log.info("messages.csv: %d rows to route", len(messages))
 
     # ---- parse datetimes ----
     for df in (messages, sample_messages, message_history):

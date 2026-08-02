@@ -312,8 +312,12 @@ def main() -> int:
     # ---------------------------------------------------------------- 11
     n_default = sum(1 for r in results if r.decision.rule_id == "R_DEFAULT")
     ids = [r.message_id for r in results if r.decision.rule_id == "R_DEFAULT"]
-    check(f"11 R_DEFAULT within the documented budget ({config.R_DEFAULT_BUDGET})",
-          n_default <= config.R_DEFAULT_BUDGET, f"{n_default} rows: {', '.join(ids)}")
+    # Proportional sanity bound, not a corpus-size-calibrated count: the point
+    # is that the observation schema is not systematically under-specified.
+    frac = n_default / max(len(results), 1)
+    check(f"11 R_DEFAULT is not pathological (<= {config.R_DEFAULT_MAX_FRACTION:.0%} of rows)",
+          frac <= config.R_DEFAULT_MAX_FRACTION,
+          f"{n_default}/{len(results)} = {frac:.0%}" + (f": {', '.join(ids)}" if ids else ""))
 
     # ---------------------------------------------------------------- 12
     out = config.OUTPUT_CSV

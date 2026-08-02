@@ -335,48 +335,72 @@ def compute_business_features(store: ContextStore, business_id: str | None) -> d
 # User-business relationship (§5.3)
 # --------------------------------------------------------------------------
 
-# §5.3: prefixes/substrings that mean the user has a live transactional
-# relationship with this business.
-_EXPECT_MARKERS = (
-    "recent_",
-    "active_",
-    "upcoming_",
-    "delivery_expected",
-    "prescription_",
-    "registered_for",
-    "confirmed_",
-    "frequent_",
+# --------------------------------------------------------------------------
+# Expectation vocabulary (§5.3)
+#
+# `why_user_knows_account` has 90 distinct values here and an open vocabulary in
+# general, so these are TOKEN matches with an explicit default — never an
+# exact-string enumeration. A term this code has never seen must land somewhere
+# sane rather than silently scoring False and drifting every business row to
+# digest.
+#
+# Tokens match as substrings, so `recent_grocery_delivery`, `recent_order` and
+# `has_recent_purchase` all resolve identically.
+# --------------------------------------------------------------------------
+
+# Dead or explicitly-rejected. Checked FIRST: "old_travel_search" and
+# "travel_promotions_opted_out" also contain live-sounding tokens.
+_STALE_TOKENS = (
+    "old", "ignored", "opted_out", "abandoned", "expired", "lapsed",
+    "unsubscrib", "dormant", "inactive", "former", "past", "cancel",
 )
 
-# Expectation STRENGTH is the personalization lever §2.3c points at when it says
-# the Amazon twins are "both legit, but expectation strength differs", and that
-# the two health rows are "legitimate business_update for both, differing only
-# in urgency". A single boolean flattens that distinction and makes byte-identical
-# text route identically, which is the failure invariant 8 detects.
-#
-# Strong = the user is waiting on something imminent or scheduled, so a status
-# update is worth an interrupt (delivery_expected_today, upcoming_clinic_appointment).
-# Weak = a standing or past relationship, so the same update is digest material
-# (recent_grocery_delivery, prescription_refill).
-#
-# CORRECTION (issue #14): `recent_` was initially classed weak, on the strength
-# of §2.3c calling the Amazon twins a case where "expectation strength differs".
-# The labelled data overrules that: sample_msg_004 is u_001 /
-# `recent_grocery_delivery` and its gold label is **notify**, with the reason
-# "A verified business is sending an update that matches the user's *recent*
-# order history." A recent order is an active expectation. The weak bucket is
-# therefore only genuinely dormant relationships.
-_STRONG_EXPECT_MARKERS = (
-    "delivery_expected",
-    "upcoming_",
-    "active_",
-    "confirmed_",
-    "registered_for",
-    "recent_",
+# A live transactional relationship.
+_EXPECT_TOKENS = (
+    "recent", "active", "upcoming", "delivery", "prescription", "registered",
+    "confirmed", "frequent", "order", "booking", "appointment", "subscription",
+    "payment", "purchase", "refill", "renewal", "shipment", "reservation",
+    "enrolled", "member", "account", "interest", "search", "list",
 )
 
-# ...and those that mean a dead or explicitly-rejected marketing relationship.
-_STALE_MARKERS = ("old_", "ignored_", "opted_out", "abandoned_")
+# Expectation STRENGTH gates whether a routine status update earns an interrupt.
+# Strong = waiting on something imminent or scheduled.
+#
+# OVERFITTING REVIEW: `recent` was briefly promoted to STRONG on the strength of
+# a SINGLE labelled row (sample_msg_004). One row is noise, so it has been
+# returned to the weak bucket — the prior that override replaced.
+#
+# `delivery_expected` is deliberately the compound token, not bare `delivery`:
+# `recent_grocery_delivery` describes a delivery that already happened, and a
+# bare match would quietly re-promote it to strong and undo the A1 removal.
+_STRONG_TOKENS = (
+    "delivery_expected", "upcoming", "active", "confirmed", "registered",
+    "reservation", "shipment", "appointment", "enrolled",
+)
+
+
+def _has_token(text: str, tokens: tuple) -> bool:
+    return any(tok in text for tok in tokens)
+
+
+def classify_expectation(why):
+    """(expects_transactional, expects_strong, stale) over an open vocabulary.
+
+    Default when nothing matches: expects_transactional=True, not False. A
+    relationship row exists, so the user does know this business; assuming no
+    expectation would push every unrecognised term to digest — the silent
+    fall-through this function exists to prevent. `strong` stays False on the
+    default, so an unknown term still reaches digest through the Tier-3 gate on
+    its merits rather than through a missing feature.
+    """
+    text = (why or "").strip().lower()
+    if not text:
+        return (False, False, False)
+    if _has_token(text, _STALE_TOKENS):
+        return (False, False, True)
+    if _has_token(text, _EXPECT_TOKENS):
+        return (True, _has_token(text, _STRONG_TOKENS), False)
+    return (True, False, False)  # explicit majority default
 
 
 def compute_relationship(
@@ -428,6 +452,8 @@ def compute_relationship(
         v = rel.get(key)
         return None if v is None or pd.isna(v) else float(v)
 
+    _expects, _strong, _stale = classify_expectation(why_s)
+
     return {
         "why_user_knows_account": why_s or None,
         "allows_promotions": None if rel.get("allows_promotions") is None or pd.isna(rel.get("allows_promotions")) else int(rel["allows_promotions"]),
@@ -437,9 +463,9 @@ def compute_relationship(
         "biz_messages_dismissed_30d": _num("messages_dismissed_30d"),
         "relationship_missing": False,
         "days_since_last_activity": days_since,
-        "expects_transactional": any(mk in why_s for mk in _EXPECT_MARKERS),
-        "expects_transactional_strong": any(mk in why_s for mk in _STRONG_EXPECT_MARKERS),
-        "stale_marketing_relationship": any(mk in why_s for mk in _STALE_MARKERS),
+        "expects_transactional": _expects,
+        "expects_transactional_strong": _strong,
+        "stale_marketing_relationship": _stale,
     }
 
 

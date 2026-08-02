@@ -123,7 +123,8 @@ def main() -> int:
 
     # ---------------- R_DEFAULT ----------------
     defaults = [r for r in full if r.decision.rule_id == "R_DEFAULT"]
-    w(f"### `R_DEFAULT` rows — {len(defaults)} (budget {config.R_DEFAULT_BUDGET})")
+    w(f"### `R_DEFAULT` rows — {len(defaults)} of {len(full)} "
+      f"(sanity bound {config.R_DEFAULT_MAX_FRACTION:.0%})")
     w("")
     if defaults:
         w("| message_id | action | type | conversation | media |")
