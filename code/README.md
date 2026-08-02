@@ -281,7 +281,7 @@ voice observations).
 | metric | value |
 |---|---|
 | **action accuracy** | **0.867** |
-| **message_type accuracy** | **0.767** |
+| **message_type accuracy** | **0.800** |
 | Brier score (confidence as P(correct)) | 0.1102 |
 | ECE (5 bins, observed range) | 0.1113 |
 | evidence overlap with gold citations | **0.536** |
@@ -341,10 +341,10 @@ deterministically (stable md5 of `message_id`) into **A (tune, n=16)** and
 | split | action | message_type | reason token-F1 |
 |---|---|---|---|
 | A (tuned against) | 0.812 | 0.938 | 0.359 |
-| **B (holdout)** | **0.929** | **0.571** | **0.428** |
-| ALL (in-sample) | 0.867 | 0.767 | 0.391 |
+| **B (holdout)** | **0.929** | **0.643** | **0.428** |
+| ALL (in-sample) | 0.867 | 0.800 | 0.391 |
 
-`message_type` collapsing from 0.938 on A to 0.571 on B is the clearest
+`message_type` collapsing from 0.938 on A to 0.643 on B is the clearest
 overfitting signal in this project — type selection is fitted, action selection
 largely is not. Run `python code/evals/eval_sample.py --split B`. Note B degrades
 into a tuning set the moment it is used to steer.

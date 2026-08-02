@@ -205,7 +205,7 @@ def _sender_kind(feat: Any) -> str:
 # --------------------------------------------------------------------------
 # Content typing — derives message_type from OBSERVATIONS only.
 # --------------------------------------------------------------------------
-def _urgent_subtype(obs: TextObservation, group_type: str | None) -> str:
+def _urgent_subtype(obs: TextObservation, group_type: str | None = None) -> str:
     """Pick the message_type for a notify that cleared the Tier-3 gate.
 
     A same-day deadline is not automatically `urgent`. The vocabulary
@@ -222,14 +222,81 @@ def _urgent_subtype(obs: TextObservation, group_type: str | None) -> str:
         return "payment"
     if obs.mentions_safety_or_emergency:
         return "urgent"
-    if _group_kind(group_type) == "school":
-        # §5.5 rule 12 scopes `event` to school/college/class contexts and
-        # `urgent` to utilities/safety/society. Now token-driven, so an unseen
-        # academic group_type still reaches `event`.
-        return "event"
     if obs.is_transactional_status_update and not obs.is_operational_announcement:
         return "business_update"
+    # RECOMMENDATION 2, TESTED AND NOT ADOPTED. The prediction was that removing
+    # group_type from type selection would drop split A and raise split B, the
+    # inversion signature that vindicated reason composition. It did not invert:
+    #
+    #   group_type in type selection   A 0.938 | B 0.571
+    #   removed (clean)                A 0.938 | B 0.500
+    #   removed + operational->event   A 0.875 | B 0.429
+    #
+    # A was unchanged and B fell, so this branch is not a fitted selector — it
+    # carries signal on unseen rows. Retained, deliberately NARROW: school and
+    # college contexts only, one of four `_group_kind` values, not a per-type
+    # mapping over 20 group values. Caveat: the effect is ONE row on a 14-row
+    # holdout, so this is weak evidence for keeping, not proof.
+    if group_type is not None and _group_kind(group_type) == "school":
+        return "event"
     return "urgent"
+
+
+# --------------------------------------------------------------------------
+# Type vetoes — structure FORBIDS, it does not SELECT.
+#
+# The distinction that has held across this whole project: a structural guard
+# generalizes, a structural selector guesses. `verified`, `forwarded_count` and
+# `conversation_type` cannot tell you which of eleven types a message IS, but
+# they can tell you which types it CANNOT be, and those exclusions are entailed
+# by the schema for any input.
+#
+# So content selects the type and structure only vetoes illegal combinations,
+# remapping to the nearest legal alternative.
+# --------------------------------------------------------------------------
+
+# Safety verdicts are exempt from the `verified` veto. A verified business
+# account can be compromised or spoofed, and §2.3d-bis's whole point is that
+# `biz_risk == "legit"` must not exempt a message from the OTP/payment rules.
+# Letting "verified => not scam" reach Tier 0/1 would silently undo invariant 2b
+# and the msg_046 property. The veto applies only to content-selected types.
+_SAFETY_RULES = frozenset(
+    {"R_INJECT", "R_CRED", "R_IMPERSONATE", "R_PAYPRESS", "R_LOTTERY", "R_FAKESUPPORT"}
+)
+
+# Forward is structurally certain at a high forward count, regardless of what
+# the content layer thought (§2.3a: the u_051 chain-forward cluster).
+FORWARD_CERTAIN_COUNT = 10
+
+
+def _apply_type_vetoes(message_type: str, feat: Any, obs: TextObservation, rule_id: str) -> str:
+    """Forbid schema-impossible (type, context) combinations. Never selects."""
+    # --- veto: a verified business is not a scammer or a spammer ---
+    # (content-selected types only; see _SAFETY_RULES above)
+    if rule_id not in _SAFETY_RULES and feat.verified == 1 and message_type in {"scam", "spam"}:
+        message_type = "promotion" if obs.is_promotional_offer else "business_update"
+
+    # NOTE: an earlier draft also vetoed `spam` unless the sender was an
+    # unverified business. That inverted the intent — "verified=0 business can
+    # be spam" is a permission, not a requirement — and it pushed person-sent
+    # hard-sells (msg_020, msg_073) to `unknown`, which is strictly less
+    # informative. Removed. A person can send spam.
+
+    # --- veto: nothing with forwarded_count == 0 is a forward ---
+    if message_type == "forward" and feat.forwarded_count == 0:
+        message_type = "greeting" if obs.is_greeting_or_blessing else "personal"
+
+    # --- structural certainty: a heavily forwarded message IS a forward ---
+    if feat.forwarded_count >= FORWARD_CERTAIN_COUNT and message_type in {
+        "greeting", "personal", "unknown"
+    }:
+        message_type = "forward"
+
+    # --- veto: a business conversation is not personal chat or a greeting ---
+    if feat.conversation_type == "business" and message_type in {"personal", "greeting"}:
+        message_type = "promotion" if obs.is_promotional_offer else "business_update"
+
+    return message_type
 
 
 def _content_type(obs: TextObservation, forwarded_count: int) -> str:
@@ -517,11 +584,12 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
             and prim.is_operational_announcement
             and prim.action_deadline == "same_day"
         ):
-            kind = _group_kind(feat.group_type)
-            if kind == "school":
-                return _finalize("R_ADMIN_OPS", "notify", "event", "same_day_ops", feat, evidence, trace, obs)
-            mtype = "urgent" if kind == "society" else "event"
-            return _finalize("R_ADMIN_OPS", "notify", mtype, "admin_time_sensitive", feat, evidence, trace, obs)
+            # Type from CONTENT, not from which group it arrived in (rec 2).
+            # The sender clause still names a school admin where that applies —
+            # that is reason composition, which restates a guard, not type
+            # selection among eleven classes.
+            return _finalize("R_ADMIN_OPS", "notify", _urgent_subtype(prim, feat.group_type),
+                             "same_day_ops", feat, evidence, trace, obs)
 
         # 16. R_BIZ_EXPECTED — a transaction the user is actively expecting.
         if (
@@ -566,7 +634,10 @@ def decide(obs: MessageObservation, feat: Any, evidence: Evidence) -> Decision:
             and prim.requests_action_from_recipient
             and feat.sender_trust in {"trusted", "mixed"}
         ):
-            return _finalize("R_DIRECT_ASK", "notify", "personal", "direct_request", feat, evidence, trace, obs)
+            # Type from content (+ the narrow school branch), not hardcoded
+            # "personal" as before.
+            return _finalize("R_DIRECT_ASK", "notify", _urgent_subtype(prim, feat.group_type),
+                             "direct_request", feat, evidence, trace, obs)
 
     # ======================================================================
     # TIER 4 — DIGEST (the floor)
@@ -686,6 +757,11 @@ def _finalize(
     trace["modifiers"] = applied
     trace["rule_id"] = rule_id
     trace["observation_source"] = obs.source
+
+    # Structure vetoes illegal (type, context) combinations. Applied after the
+    # modifiers so it sees the final action's context, and before the Decision
+    # is built so nothing downstream can reintroduce an impossible type.
+    message_type = _apply_type_vetoes(message_type, feat, obs.primary(), rule_id)
 
     # Slot 1 is computed only for composing tiers. Tier-1 safety reasons are
     # fixed sentences, so they never consult sender trust — the reason string

@@ -1,6 +1,6 @@
 # Evaluation report
 
-Generated: 2026-08-01T23:47:25
+Generated: 2026-08-01T23:57:57
 Observation source: `stub`
 
 ## 1. Labelled scoring — `sample_messages.csv` (30 rows)
@@ -12,7 +12,7 @@ Observation source: `stub`
 | metric | value |
 |---|---|
 | action accuracy | **0.867** |
-| message_type accuracy | **0.767** |
+| message_type accuracy | **0.800** |
 | Brier score (confidence as P(correct)) | 0.1102 |
 | ECE (5 bins) | 0.1113 |
 | reasons drawn verbatim from the bank | 23.3% |
@@ -39,7 +39,7 @@ Observation source: `stub`
 | true \ pred     |   business_update |   event |   forward |   greeting |   personal |   promotion |   scam |   spam |   unknown |   urgent |
 |:----------------|------------------:|--------:|----------:|-----------:|-----------:|------------:|-------:|-------:|----------:|---------:|
 | business_update |                 2 |       0 |         0 |          0 |          0 |           0 |      0 |      0 |         1 |        0 |
-| event           |                 1 |       2 |         0 |          0 |          1 |           0 |      0 |      0 |         0 |        0 |
+| event           |                 1 |       3 |         0 |          0 |          0 |           0 |      0 |      0 |         0 |        0 |
 | forward         |                 0 |       0 |         1 |          0 |          0 |           0 |      0 |      0 |         0 |        0 |
 | greeting        |                 0 |       0 |         1 |          1 |          0 |           0 |      0 |      0 |         0 |        0 |
 | personal        |                 0 |       0 |         0 |          0 |          4 |           0 |      0 |      0 |         0 |        0 |
@@ -75,11 +75,11 @@ Observation source: `stub`
 
 | message_type | ours (110) | ours % | sample (30) | sample % |
 |---|---|---|---|---|
-| personal | 9 | 8.2% | 4 | 13.3% |
-| urgent | 14 | 12.7% | 4 | 13.3% |
-| event | 12 | 10.9% | 4 | 13.3% |
-| payment | 1 | 0.9% | 0 | 0.0% |
-| business_update | 10 | 9.1% | 3 | 10.0% |
+| personal | 6 | 5.5% | 4 | 13.3% |
+| urgent | 15 | 13.6% | 4 | 13.3% |
+| event | 10 | 9.1% | 4 | 13.3% |
+| payment | 4 | 3.6% | 0 | 0.0% |
+| business_update | 11 | 10.0% | 3 | 10.0% |
 | promotion | 10 | 9.1% | 6 | 20.0% |
 | greeting | 1 | 0.9% | 2 | 6.7% |
 | forward | 9 | 8.2% | 1 | 3.3% |
@@ -193,7 +193,7 @@ Observation source: `stub`
 [PASS] 11 R_DEFAULT is not pathological (<= 25% of rows)
        (1/110 = 1%: msg_083)
 [PASS] 12 running run.py twice produces a byte-identical output.csv
-       (15805 vs 15805 bytes)
+       (15815 vs 15815 bytes)
 ======================================================================================
 21/21 invariants pass
 ```
