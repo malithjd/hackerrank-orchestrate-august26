@@ -24,7 +24,15 @@ def load_dotenv(path: Path | None = None, override: bool = False) -> list[str]:
     """Load KEY=VALUE pairs from `path`. Returns the NAMES loaded, never values."""
     from router import config
 
-    path = path or (config.ROOT / ".env")
+    if path is None:
+        # Look at the repo root first, then inside code/ — the submitted
+        # bundle may carry its own .env next to run.py.
+        for candidate in (config.ROOT / ".env", config.CODE_DIR / ".env"):
+            if candidate.exists():
+                path = candidate
+                break
+        else:
+            return []
     if not path.exists():
         return []
 

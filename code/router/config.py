@@ -10,9 +10,42 @@ from pathlib import Path
 
 # --------------------------------------------------------------------------
 # Paths
+#
+# The submitted code/ directory is zipped WITHOUT dataset/, so it will be
+# unpacked next to whatever dataset the grader supplies. Nothing here may
+# assume a fixed depth or a hardcoded absolute path: we walk upward from this
+# file looking for a directory that actually contains dataset/messages.csv.
+#
+#   <repo_root>/            <- ROOT (found, not assumed)
+#     dataset/
+#     code/                 <- CODE_DIR
+#       router/config.py    <- this file
+#
+# Overridable with ROUTER_DATASET=/path/to/dataset for an out-of-tree corpus.
 # --------------------------------------------------------------------------
-ROOT = Path(__file__).resolve().parents[1]
-DATASET = ROOT / "dataset"
+import os
+
+CODE_DIR = Path(__file__).resolve().parents[1]
+
+
+def _find_root(start: Path) -> Path:
+    """Nearest ancestor containing dataset/messages.csv; else code/'s parent."""
+    for candidate in (start, *start.parents):
+        if (candidate / "dataset" / "messages.csv").exists():
+            return candidate
+    # Fall back to the conventional layout rather than raising at import time,
+    # so `--help` and unit tests still work without a dataset present.
+    return CODE_DIR.parent
+
+
+_env_dataset = os.environ.get("ROUTER_DATASET")
+if _env_dataset:
+    DATASET = Path(_env_dataset).expanduser().resolve()
+    ROOT = DATASET.parent
+else:
+    ROOT = _find_root(CODE_DIR)
+    DATASET = ROOT / "dataset"
+
 MEDIA_IMAGES = DATASET / "media" / "images"
 MEDIA_AUDIO = DATASET / "media" / "audio"
 
@@ -21,7 +54,7 @@ OBSERVATIONS_DIR = ARTIFACTS / "observations"
 TRANSCRIPTS_DIR = ARTIFACTS / "transcripts"
 TRACE_PATH = ARTIFACTS / "trace.jsonl"
 
-EVALS = ROOT / "evals"
+EVALS = CODE_DIR / "evals"
 OUTPUT_CSV = DATASET / "output.csv"
 
 # --------------------------------------------------------------------------

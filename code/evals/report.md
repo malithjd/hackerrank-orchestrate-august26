@@ -1,6 +1,6 @@
 # Evaluation report
 
-Generated: 2026-08-01T22:52:44
+Generated: 2026-08-01T23:01:42
 Observation source: `stub`
 
 ## 1. Labelled scoring — `sample_messages.csv` (30 rows)

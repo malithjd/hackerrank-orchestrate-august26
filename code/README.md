@@ -6,8 +6,36 @@ Routes every message in `dataset/messages.csv` to `notify`, `digest`, or `mute`,
 with a message type, a reason, a calibrated confidence, and evidence drawn from
 the recipient's own history.
 
-> The starter `README.md` is unchanged and still describes the challenge. This
-> file documents the solution.
+> The starter `README.md` at the repo root is unchanged and still describes the
+> challenge. This file documents the solution and is the README for the
+> submitted `code/` bundle.
+
+## 0. Layout and how it finds the data
+
+```
+<repo_root>/
+  dataset/            <- NOT part of the code bundle; supplied by the grader
+  code/               <- this bundle
+    run.py            <- entrypoint:  python code/run.py
+    main.py           <- equivalent entrypoint (AGENTS.md §6.4)
+    router/           <- the system (config, loaders, features, observe*, decide, ...)
+    evals/            <- eval_sample.py, eval_invariants.py, eval_report.py, report.md
+    tests/            <- 85 unit tests
+    requirements.txt
+```
+
+`code/` ships **without** `dataset/`. `router/config.py` locates the corpus by
+walking upward from its own file for a directory containing
+`dataset/messages.csv` — no hardcoded paths, no assumed depth — so the bundle
+can be unpacked anywhere beside a dataset. Override with
+`ROUTER_DATASET=/path/to/dataset` for an out-of-tree corpus. Every entrypoint
+also self-locates, so all of these work:
+
+```bash
+python code/run.py                 # from the repo root
+cd code && python run.py           # from inside the bundle
+python /abs/path/to/code/main.py   # from anywhere
+```
 
 ---
 
@@ -357,32 +385,32 @@ matching) and 40 rule-engine tests on synthetic feature dicts.
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+.venv/bin/pip install -r code/requirements.txt
 
 # Route all 110 messages -> dataset/output.csv (validates its own output).
 # Uses local ASR for voice; uses the Claude API for text/image if a key is set.
-.venv/bin/python run.py
+.venv/bin/python code/run.py
 
 # Fully offline path — regexes only, no ASR, no network:
-.venv/bin/python run.py --stub-observations
+.venv/bin/python code/run.py --stub-observations
 
 # Optional flags
-.venv/bin/python run.py --no-cache      # force re-observation
-.venv/bin/python run.py --limit 10      # smoke test, does not write output.csv
-.venv/bin/python run.py --no-media      # text channel only
+.venv/bin/python code/run.py --no-cache      # force re-observation
+.venv/bin/python code/run.py --limit 10      # smoke test, does not write output.csv
+.venv/bin/python code/run.py --no-media      # text channel only
 
 # Evaluation
-.venv/bin/python evals/eval_sample.py       # labelled scoring vs the 30 exemplars
-.venv/bin/python evals/eval_invariants.py   # 21 label-free behaviour tests
-.venv/bin/python evals/eval_report.py       # writes evals/report.md
-.venv/bin/python -m pytest tests/ -q        # 85 unit tests
+.venv/bin/python code/evals/eval_sample.py       # labelled scoring vs the 30 exemplars
+.venv/bin/python code/evals/eval_invariants.py   # 21 label-free behaviour tests
+.venv/bin/python code/evals/eval_report.py       # writes evals/report.md
+.venv/bin/python -m pytest code/tests/ -q        # 85 unit tests
 ```
 
 The LLM/VLM channels activate automatically when a key is available. Put it in
 a root `.env` (gitignored, never committed) or export it:
 
 ```bash
-echo 'ANTHROPIC_API_KEY=...' > .env    # loaded by router/env.py
+echo 'ANTHROPIC_API_KEY=...' > .env    # repo root or code/; loaded by router/env.py
 # or:  export ANTHROPIC_API_KEY=...
 .venv/bin/python run.py
 ```
@@ -397,3 +425,8 @@ pricing with `effort: "medium"`). Every call is cached under
 byte-identical** — which is what invariant #12 asserts.
 
 `python code/main.py` is an equivalent entry point (AGENTS.md §6.4).
+
+The bundle degrades gracefully: with no `ANTHROPIC_API_KEY` it still produces a
+valid 110-row `output.csv` using regex observations plus local ASR. Verified by
+unzipping it into an empty directory beside a fresh `dataset/` and running it
+cold — 110 rows, validation passed, 85/85 tests, 21/21 invariants.

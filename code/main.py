@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""AGENTS.md §6.4 entry point.
+"""Entry point (AGENTS.md §6.4).
 
-The real entrypoint is `run.py` at the repo root (Master Prompt §4). This shim
-exists so that `python code/main.py` also works, since AGENTS.md names it as
-the conventional Python entry point for this repo.
+Equivalent to `python code/run.py`. Both work from any working directory:
+
+    python code/main.py
+    python code/run.py
+
+The dataset is located by walking upward for a directory containing
+dataset/messages.csv, so this bundle can be unpacked anywhere next to a
+dataset/ folder. See router/config.py.
 """
 
 from __future__ import annotations
@@ -11,7 +16,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+# Make `router` importable regardless of the caller's working directory.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from run import main  # noqa: E402
 

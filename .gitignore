@@ -7,3 +7,6 @@ __pycache__/
 # Scratch/intermediate model output (§3): keep the directory, ignore contents.
 artifacts/*
 !artifacts/.gitkeep
+
+# Submission bundle (regenerate with the zip command in code/README.md)
+code.zip

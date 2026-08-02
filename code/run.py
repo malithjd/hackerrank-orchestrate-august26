@@ -14,6 +14,10 @@ import argparse
 import logging
 import os
 import sys
+from pathlib import Path
+
+# Make `router` importable regardless of the caller's working directory.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from router import config
 from router.env import load_dotenv
