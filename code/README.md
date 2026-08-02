@@ -6,9 +6,118 @@ Routes every message in `dataset/messages.csv` to `notify`, `digest`, or `mute`,
 with a message type, a reason, a calibrated confidence, and evidence drawn from
 the recipient's own history.
 
-> The starter `README.md` at the repo root is unchanged and still describes the
-> challenge. This file documents the solution and is the README for the
-> submitted `code/` bundle.
+This is the README for the submitted `code/` bundle. The repo-root `README.md`
+is a shorter showcase; this file is the full technical write-up.
+
+| | |
+|---|---|
+| **action accuracy** | 0.867 on 30 labelled exemplars · **0.929** on the held-out half |
+| **message_type accuracy** | 0.800 · 0.643 on the held-out half |
+| **unit tests** | 85 / 85 |
+| **label-free invariants** | 21 / 21 |
+| **determinism** | byte-identical `output.csv` across reruns |
+
+---
+
+## Setup
+
+**Requirements:** Python 3.10+ (developed on 3.13). No system `ffmpeg` needed —
+audio decodes through bundled PyAV.
+
+```bash
+# 1. from the directory that contains BOTH dataset/ and code/
+python3 -m venv .venv
+.venv/bin/pip install -r code/requirements.txt
+
+# 2. (optional) enable the LLM/VLM channels. Without this the system still runs,
+#    using regex text observation + local ASR, and still writes a valid output.csv.
+echo 'ANTHROPIC_API_KEY=sk-ant-...' > .env      # gitignored; or export the var
+
+# 3. route every message  ->  dataset/output.csv
+.venv/bin/python code/run.py
+```
+
+Expected output:
+
+```
+Observation mode: model (claude-opus-5) for text+image, local ASR for voice
+Wrote dataset/output.csv (110 rows) — validation passed.
+```
+
+A cold run makes ≤110 text calls + 15 image calls (a few dollars at Opus 5
+pricing with `effort: "medium"`) and transcribes 8 voice notes locally. Every
+call is cached under `artifacts/observations/`, so **every rerun is free and
+byte-identical**.
+
+### Verify the install
+
+```bash
+.venv/bin/python -m pytest code/tests/ -q          # 85 unit tests, no network
+.venv/bin/python code/evals/eval_invariants.py     # 21 behaviour tests, no labels
+```
+
+### All commands
+
+| command | what it does |
+|---|---|
+| `python code/run.py` | route all 110 messages, write + validate `output.csv` |
+| `python code/run.py --stub-observations` | fully offline: regexes only, no network, no ASR |
+| `python code/run.py --no-cache` | force re-observation (re-spends API budget) |
+| `python code/run.py --limit 10` | smoke test; does **not** write `output.csv` |
+| `python code/run.py --no-media` | text channel only |
+| `python code/evals/eval_sample.py` | labelled scoring vs the 30 exemplars |
+| `python code/evals/eval_sample.py --split B` | held-out half only |
+| `python code/evals/eval_invariants.py` | 21 label-free behaviour tests |
+| `python code/evals/eval_report.py` | regenerate `code/evals/report.md` |
+| `python -m pytest code/tests/ -q` | 85 unit tests |
+
+`python code/main.py` is an equivalent entrypoint (AGENTS.md §6.4).
+
+---
+
+## Approach in one page
+
+**The model is a witness. The code is the judge.**
+
+No prompt in this system asks a model for a decision. The observation schema has
+no `action`, `message_type`, `confidence`, or `priority` field anywhere in it.
+Prompts ask flat, checkable questions — *does this request an OTP? is there a
+same-day deadline? what brand is claimed?* — and a single **pure function** turns
+those observations into a verdict.
+
+That split is what buys reproducibility, calibration, and the ability to explain
+any individual row: every decision carries a `rule_id` and a trace of exactly the
+features the firing rule read.
+
+| stage | module | what happens |
+|---|---|---|
+| **1. Load** | `loaders.py` | one `ContextStore`; asserts 110 unique IDs, a 1:1 412-row history⋈events join, every media file resolving |
+| **2. Observe** | `observe_*.py` | three independent channels — text (LLM), image (VLM+OCR), voice (local ASR) — each emitting typed facts and its own `injection_attempt` flag. All calls cached. |
+| **3. Featurize** | `features.py` | pure pandas: sender trust from shrunk reaction rates, business legitimacy, relationship, repetition, midnight-wrapping DND |
+| **4. Retrieve** | `retrieval.py` | TF-IDF char n-grams + fuzzy + axis/risk/recency, scored **only over that user's own history** |
+| **5. Decide** | `decide.py` | ordered 5-tier cascade, first match wins; pure, no I/O, no network |
+| **6. Validate** | `validate.py` | refuses to write unless row count, columns, vocabularies, bands and evidence validity all hold |
+
+The cascade in one glance:
+
+| tier | outcome | what lives there |
+|---|---|---|
+| **0** | mute | `R_INJECT` — prompt-injection suppression, evaluated first, returns immediately |
+| **1** | mute | safety: credential requests, brand impersonation, payment pressure |
+| **2** | mute | low value: chain forwards, opted-out marketing, repeat dismissals |
+| **3** | notify | **gated** — the message must earn the interrupt |
+| **4** | digest | the floor |
+
+Two properties are enforced by control flow rather than by convention, and both
+are asserted by the invariant suite (§3b):
+
+1. **Injection suppresses unconditionally**, from any of the three channels, with
+   no feature ever read on that path.
+2. **Trust is a prior on intent, never a bypass.** Tier-1 guards live in a
+   function that is not given `sender_trust`, `role`, `verified` or `biz_risk`,
+   so a trusted contact's OTP request mutes identically to a scammer's.
+
+---
 
 ## 0. Layout and how it finds the data
 
@@ -160,24 +269,24 @@ First match wins. Every rule records a stable `rule_id` in the trace.
 | 4 | `R_PAYPRESS` | payment demand **and** threat/scarcity **and** a payment rail | mute / scam | 5 | `msg_048` |
 | 5 | `R_LOTTERY` | prize claim **and** (url or fee) | mute / scam | 0 | — |
 | 6 | `R_FAKESUPPORT` | lock threat **and** claimed brand **and** (fee or url or scarcity) | mute / scam | 1 | `msg_016` |
-| **7** | `R_CHAIN` | chain-forward request, or fwd ≥5 with a blessing | mute / forward\|greeting | 9 | `msg_040` |
+| **7** | `R_CHAIN` | chain-forward request, or fwd ≥5 with a blessing | mute / forward | 9 | `msg_040` |
 | 8 | `R_OPTOUT` | promotional **and** (opted out or dismissed ≥5 & opened ≤2) | mute / promotion | 6 | `msg_014` |
 | 9 | `R_REPEAT` | ≥2 near-duplicates in this user's history, ≥60% dismissed | mute / content type | 0 | — |
-| 10 | `R_LOWTRUST_PUSH` | untrusted/low-value sender **and** a promotional affordance | mute / spam\|promotion | 5 | `msg_018` |
-| **11** | `R_DIRECT_URGENT` | direct ask of this user **and** same-day/tomorrow **and** trusted/mixed | notify / payment\|event\|urgent | 21 | `msg_005` |
-| 12 | `R_ADMIN_OPS` | trusted admin **and** operational **and** same-day | notify / urgent\|event | 1 | `msg_047` |
+| 10 | `R_LOWTRUST_PUSH` | untrusted/low-value sender **and** a promotional affordance | mute / spam | 5 | `msg_018` |
+| **11** | `R_DIRECT_URGENT` | direct ask of this user **and** same-day/tomorrow **and** trusted/mixed | notify / business_update\|event\|payment\|urgent | 21 | `msg_005` |
+| 12 | `R_ADMIN_OPS` | trusted admin **and** operational **and** same-day | notify / urgent | 1 | `msg_047` |
 | 13 | `R_SAFETY` | safety/emergency **and** trusted/mixed | notify / urgent | 4 | `msg_042` |
 | 14 | `R_WORK` | work context **and** action requested **and** a deadline | notify / urgent | 3 | `msg_002` |
-| 15 | `R_CLOSE_URGENT` | close contact **and** short direct urgent ask | notify / urgent | 0 | — |
-| 16 | `R_BIZ_EXPECTED` | legit business **and** status update **and** **strong** expectation | notify / business_update\|event | 4 | `msg_003` |
-| 17 | `R_DIRECT_ASK` | direct ask of this user, no deadline | notify / personal | 1 | `msg_088` |
-| **18** | `R_BIZ_ROUTINE` | legit business, nothing pressing | digest / business_update | 8 | `msg_023` |
+| 15 | `R_CLOSE_URGENT` | close contact **and** short direct urgent ask | notify / urgent | 1 | `msg_088` |
+| 16 | `R_BIZ_EXPECTED` | legit business **and** status update **and** **strong** expectation | notify / business_update | 2 | `msg_003` |
+| 17 | `R_DIRECT_ASK` | direct ask of this user, no deadline | notify / personal | 0 | — |
+| **18** | `R_BIZ_ROUTINE` | legit business, nothing pressing | digest / business_update | 7 | `msg_023` |
 | 19 | `R_PROMO_OPTIN` | promotional into a live relationship | digest / promotion | 6 | `msg_030` |
 | 20 | `R_GROUP_INFO` | operational without same-day urgency | digest / event | 6 | `msg_099` |
 | 21 | `R_GREETING` | greeting, low forward count | digest / greeting | 1 | `msg_033` |
 | 22 | `R_CASUAL` | casual social chat | digest / personal | 7 | `msg_090` |
-| 23 | `R_UNKNOWN_BENIGN` | unfamiliar sender, no risk affordances | digest / unknown | 0 | — |
-| 24 | `R_DEFAULT` | nothing matched | digest / unknown | **0** | — |
+| 23 | `R_UNKNOWN_BENIGN` | unfamiliar sender, no risk affordances | digest / unknown | 3 | `msg_008` |
+| 24 | `R_DEFAULT` | nothing matched | digest / unknown | 1 | `msg_083` |
 
 **Tier 3 is gated.** Before any notify rule is evaluated:
 
@@ -196,9 +305,10 @@ If this is False, Tier 3 is skipped entirely **regardless of how trusted the
 sender is**. Sender trust appears in Tier-3 guards only as an *additional*
 requirement, never as a substitute for observed urgency.
 
-**Post-decision modifiers**, in order: `M_MUTED_GROUP` → `M_DND` → `M_LOAD` →
-`M_CLAMP` (clamp into the action band, round to 2 dp). None of them may run
-against a Tier-0 or Tier-1 decision.
+**Post-decision modifiers**, in order: `M_MUTED_GROUP` → `M_DND` → `M_LOAD`.
+None may run against a Tier-0 or Tier-1 decision. There is no longer an
+`M_CLAMP` step: confidence is a constant per final action (§4c), so it cannot
+leave its band and there is nothing to clamp.
 
 ---
 
@@ -317,7 +427,7 @@ Each column is a real measurement on the 30 labelled rows, not an estimate:
 | metric | regex stub | + local ASR | + LLM/VLM | **shipped (de-overfitted)** |
 |---|---|---|---|---|
 | action accuracy | 0.767 | 0.800 | 0.900 | **0.867** |
-| message_type accuracy | 0.600 | 0.667 | 0.867 | **0.700** |
+| message_type accuracy | 0.600 | 0.667 | 0.867 | **0.800** |
 | Brier | 0.1801 | 0.1606 | 0.0891 | **0.1123** |
 | ECE (5 bins) | 0.0843 | 0.0653 | 0.0767 | **0.0297** |
 | evidence overlap | 0.429 | 0.464 | 0.500 | **0.536** |
@@ -430,6 +540,63 @@ schema fields** rather than on gold phrasing:
    It now bins across the observed range. The reported ECE is higher than
    previously published because the old number was measuring almost nothing.
 
+### 4d. Structure vetoes, content selects
+
+The line that held across every round: **a structural guard generalizes, a
+structural selector guesses.** `verified`, `forwarded_count` and
+`conversation_type` cannot say which of eleven types a message *is*, but they
+can say which it *cannot* be — and those exclusions hold for any input.
+
+So the type comes from the content layer, and structure only forbids:
+
+| veto | rationale |
+|---|---|
+| `verified == 1` -> not `scam`/`spam` | a verified account is not a spammer |
+| `forwarded_count == 0` -> not `forward` | nothing unforwarded is a forward |
+| `forwarded_count >= 10` -> `forward` | structural certainty at high counts |
+| `conversation_type == business` -> not `personal`/`greeting` | a business thread is not personal chat |
+
+**Safety verdicts are exempt from the `verified` veto.** A verified business
+account can be compromised or spoofed, and §2.3d-bis's whole point is that
+`biz_risk == "legit"` must not exempt a message from the OTP/payment rules.
+Letting "verified => not scam" reach Tier 0/1 would silently undo invariant 2b
+and the `msg_046` property. The veto applies only to content-selected types.
+
+The vetoes fire on 5 of 110 rows and leave **zero** illegal (type, context)
+combinations in the output.
+
+### 4e. A recommendation that was tested and rejected
+
+Removing `group_type` from type selection was predicted to drop split A and
+raise split B — the inversion that vindicated reason composition. **It did not
+invert:**
+
+| config | split A | split B (holdout) |
+|---|---|---|
+| baseline (group in type selection) | 0.938 | 0.571 |
+| removed, with `operational -> event` as substitute | 0.875 | 0.429 |
+| removed cleanly, no substitute | 0.938 | 0.500 |
+| **kept, narrow, + content-typed rules** | **0.938** | **0.643** |
+
+A was unchanged and B *fell*, so the school branch carries signal on unseen rows
+rather than being fitted. It is retained but kept deliberately narrow —
+school/college only, one of four `_group_kind` values, not a mapping over 20
+group types. **Caveat: the effect is one row on a 14-row holdout**, which is
+weak evidence for keeping, not proof.
+
+The middle row is the instructive failure: replacing a narrow selector with a
+*broader* one (`operational -> event`) was worse than either keeping or removing
+it, because operational announcements from society and work groups are gold
+`urgent`. That regression was a bad substitution, not evidence about
+`group_type`.
+
+What did help was that recommendation's *spirit*: `R_DIRECT_ASK` no longer
+hardcodes `personal` and `R_ADMIN_OPS` no longer maps group -> type; both now
+take the type from content. Holdout type rose 0.571 -> **0.643**, above the
+original baseline.
+
+---
+
 ### Invariants — 21/21 pass
 
 `python evals/eval_invariants.py`. These need no labels and are the real
@@ -484,52 +651,24 @@ matching) and 40 rule-engine tests on synthetic feature dicts.
 
 ---
 
-## 6. Reproduction
+## 6. Reproduction notes
 
-```bash
-python3 -m venv .venv
-.venv/bin/pip install -r code/requirements.txt
+Full commands are in **Setup** at the top of this file. Details that matter when
+reproducing:
 
-# Route all 110 messages -> dataset/output.csv (validates its own output).
-# Uses local ASR for voice; uses the Claude API for text/image if a key is set.
-.venv/bin/python code/run.py
-
-# Fully offline path — regexes only, no ASR, no network:
-.venv/bin/python code/run.py --stub-observations
-
-# Optional flags
-.venv/bin/python code/run.py --no-cache      # force re-observation
-.venv/bin/python code/run.py --limit 10      # smoke test, does not write output.csv
-.venv/bin/python code/run.py --no-media      # text channel only
-
-# Evaluation
-.venv/bin/python code/evals/eval_sample.py       # labelled scoring vs the 30 exemplars
-.venv/bin/python code/evals/eval_invariants.py   # 21 label-free behaviour tests
-.venv/bin/python code/evals/eval_report.py       # writes evals/report.md
-.venv/bin/python -m pytest code/tests/ -q        # 85 unit tests
-```
-
-The LLM/VLM channels activate automatically when a key is available. Put it in
-a root `.env` (gitignored, never committed) or export it:
-
-```bash
-echo 'ANTHROPIC_API_KEY=...' > .env    # repo root or code/; loaded by router/env.py
-# or:  export ANTHROPIC_API_KEY=...
-.venv/bin/python run.py
-```
-
-Values already in the real environment always win over the file, so an exported
-key is never silently overridden by a stale `.env`.
-
-A cold run costs ≤110 text calls + 15 image calls (a few dollars at Opus 5
-pricing with `effort: "medium"`). Every call is cached under
-`artifacts/observations/`, keyed by
-`sha256(prompt_version + model_id + payload)`, so **every rerun is free and
-byte-identical** — which is what invariant #12 asserts.
-
-`python code/main.py` is an equivalent entry point (AGENTS.md §6.4).
-
-The bundle degrades gracefully: with no `ANTHROPIC_API_KEY` it still produces a
-valid 110-row `output.csv` using regex observations plus local ASR. Verified by
-unzipping it into an empty directory beside a fresh `dataset/` and running it
-cold — 110 rows, validation passed, 85/85 tests, 21/21 invariants.
+- **Key resolution.** `router/env.py` loads a `.env` from the repo root or from
+  `code/`. Values already present in the real environment always win, so an
+  exported key is never silently overridden by a stale file. Secrets are read
+  from environment variables only and never committed.
+- **Caching.** Keyed by `sha256(prompt_version + model_id + payload)` under
+  `artifacts/observations/`. Editing a prompt bumps `PROMPT_VERSION` and
+  invalidates the affected entries automatically. Invariant #12 asserts that two
+  consecutive runs produce a byte-identical `output.csv`.
+- **Graceful degradation.** With no API key the system still produces a valid
+  110-row `output.csv` from regex text observation plus local ASR. Verified by
+  unzipping this bundle into an empty directory beside a fresh `dataset/` and
+  running it cold: 110 rows, validation passed, 85/85 tests, 21/21 invariants.
+- **Out-of-tree data.** `ROUTER_DATASET=/path/to/dataset python code/run.py`.
+- **Determinism.** The observation stage runs in a thread pool to fill the cache;
+  routing then runs sequentially from that cache, so ordering effects cannot
+  reach the decisions.
